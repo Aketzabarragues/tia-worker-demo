@@ -80,3 +80,9 @@ def test_caso_de_contrato(numero, op, args, pre, esperado, tmp_path):
             destino = tmp_path / "ProyectoContrato"
             assert destino.is_dir()
             assert (destino / "proyecto_simulado.txt").exists()
+
+        if op == p.LISTAR_PLCS:
+            # Cada PLC lleva su posición en los grupos de dispositivos.
+            assert respuesta.data["plcs"], "listar_plcs devolvió cero PLCs"
+            assert all({"nombre", "grupo", "ruta"} <= set(plc)
+                       for plc in respuesta.data["plcs"])

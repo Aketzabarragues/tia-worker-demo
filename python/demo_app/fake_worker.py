@@ -34,6 +34,14 @@ _BLOQUES_INICIALES: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
+# PLCs simulados con su posición en los grupos de dispositivos: mismo contrato
+# que el worker C# (nombre, grupo del padre directo y ruta de grupos; sin
+# grupo → None y lista vacía).
+_PLCS_INICIALES: list[dict[str, Any]] = [
+    {"nombre": "PLC_1", "grupo": None, "ruta": []},
+    {"nombre": "PLC_2", "grupo": "GrupoPrueba", "ruta": ["GrupoPrueba"]},
+]
+
 # Propiedades que el simulador deja escribir; el resto simula solo-lectura y
 # provoca "fallo_silencioso" al relee.
 PROPIEDADES_ESCRITIBLES = {"nombre", "comentario", "autor"}
@@ -160,7 +168,7 @@ class FakeWorker:
 
     def op_listar_plcs(self, _args: dict[str, Any]) -> dict[str, Any]:
         self._exigir_conectado()
-        return {"plcs": sorted(self.bloques)}
+        return {"plcs": copy.deepcopy(_PLCS_INICIALES)}
 
     def op_listar_bloques(self, args: dict[str, Any]) -> dict[str, Any]:
         plc = args["plc"]

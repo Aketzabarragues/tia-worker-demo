@@ -139,14 +139,20 @@ namespace TiaWorker.Operaciones
         public object ListarPlcs()
         {
             ExigirResolvedor();
-            var nombres = new List<object>();
-            // Ruta verificada: OperacionBase.PlcsDelProyecto (Devices →
-            // DeviceItems → SoftwareContainer → PlcSoftware).
-            foreach (PlcSoftware software in PlcsDelProyecto())
+            var plcs = new List<object>();
+            // Ruta verificada: OperacionBase.PlcsDelProyecto recorre Devices
+            // (Core.cs:197) Y DeviceGroups recursivo (Core.cs:196; Hardware.cs:
+            // 69, 99-109): los PLC bajo grupos de dispositivos ya no se pierden.
+            foreach (PlcEncontrado plc in PlcsDelProyecto())
             {
-                nombres.Add(software.Name); // PlcSoftware.Name: Software.cs:52
+                plcs.Add(new Dictionary<string, object>
+                {
+                    ["nombre"] = plc.Software.Name, // PlcSoftware.Name: Software.cs:52
+                    ["grupo"] = plc.Grupo,
+                    ["ruta"] = plc.Ruta,
+                });
             }
-            return new Dictionary<string, object> { ["plcs"] = nombres };
+            return new Dictionary<string, object> { ["plcs"] = plcs };
         }
 
         public object ListarBloques(Peticion peticion)

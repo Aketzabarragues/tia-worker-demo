@@ -76,29 +76,77 @@ namespace TiaWorker.Operaciones
         // --- Rutas de PLCs y bloques: VERIFICADAS contra los stubs de referencia ---
         // (antes eran conjeturas por reflexión; ver docs/NO_VERIFICADO.md).
 
-        // Project.Devices (DeviceComposition : IEnumerable<Device>, Core.cs:197 y
-        // Hardware.cs:55-58) → Device.DeviceItems (HardwareObject.DeviceItems,
-        // Hardware.cs:116) → DeviceItem.GetService<SoftwareContainer>()?.Software
-        // as PlcSoftware. Uso real idéntico: probes/plc-graph-create/Program.cs:
-        // 251-257 y probes/plc-native-write-behavior/Program.cs:412-419.
-        // SoftwareContainer es IEngineeringService (Hardware.cs:294) y su
-        // .Software es HW.Software (Hardware.cs:296); PlcSoftware hereda de
-        // HW.Software (Software.cs:45) y expone Name (Software.cs:52).
-        // LIMITACIÓN: solo se recorren los Devices del proyecto. Los probes
-        // también recorren DeviceGroups y UngroupedDevicesGroup; UNGROUPED no
-        // existe en los stubs y los PLCs bajo grupos pueden no aparecer:
-        // docs/NO_VERIFICADO.md.
-        protected List<PlcSoftware> PlcsDelProyecto()
+        // Dispositivos CON y SIN grupo, recursivo:
+        //   - Sin grupo: Project.Devices (DeviceComposition : IEnumerable<Device>,
+        //     Core.cs:197; Hardware.cs:55-58).
+        //   - Con grupo: Project.DeviceGroups (DeviceUserGroupComposition :
+        //     IEnumerable<DeviceUserGroup>, Core.cs:196; Hardware.cs:107-109) →
+        //     subgrupos por DeviceUserGroup.Groups (Hardware.cs:101) y
+        //     dispositivos del grupo por DeviceGroup.Devices heredado
+        //     (Hardware.cs:69).
+        //   Dentro de cada Device: Device.DeviceItems (HardwareObject.DeviceItems,
+        //   Hardware.cs:116) → DeviceItem.GetService<SoftwareContainer>()?.Software
+        //   as PlcSoftware. Uso real idéntico: probes/plc-graph-create/Program.cs:
+        //   251-257 y probes/plc-native-write-behavior/Program.cs:412-419.
+        //   SoftwareContainer es IEngineeringService (Hardware.cs:294) y su
+        //   .Software es HW.Software (Hardware.cs:296); PlcSoftware hereda de
+        //   HW.Software (Software.cs:45) y expone Name (Software.cs:52).
+        // El NOMBRE del grupo no está declarado en DeviceGroup/DeviceUserGroup
+        // (Hardware.cs:67-75 y 99-106): vía IEngineeringObject.GetAttribute
+        // ("Name") (Core.cs:89), mismo precedente que ProjectLibrary en
+        // ListarBibliotecas (Library.cs:66).
+        // UngroupedDevicesGroup NO existe en los stubs (búsqueda sin resultados):
+        // los dispositivos fuera de grupo quedan cubiertos por Project.Devices.
+        protected List<PlcEncontrado> PlcsDelProyecto()
         {
-            var softwares = new List<PlcSoftware>();
-            foreach (Device dispositivo in ProyectoRequerido().Devices) // Core.cs:197
+            var resultado = new List<PlcEncontrado>();
+            Project proyecto = ProyectoRequerido();
+            foreach (Device dispositivo in proyecto.Devices) // Core.cs:197
             {
-                AgregarPlcs(dispositivo.DeviceItems, softwares); // Hardware.cs:116
+                AgregarPlcs(dispositivo.DeviceItems, null, new List<string>(), resultado);
             }
-            return softwares;
+            foreach (DeviceUserGroup grupo in proyecto.DeviceGroups) // Core.cs:196
+            {
+                RecorrerGrupoDeDispositivos(grupo, new List<string>(), resultado);
+            }
+            return resultado;
         }
 
-        private static void AgregarPlcs(DeviceItemComposition items, List<PlcSoftware> destino)
+        private static void RecorrerGrupoDeDispositivos(
+            DeviceUserGroup grupo, List<string> rutaPadre, List<PlcEncontrado> destino)
+        {
+            string nombre = NombreDelGrupo(grupo);
+            var ruta = new List<string>(rutaPadre) { nombre };
+            foreach (Device dispositivo in grupo.Devices) // DeviceGroup.Devices, Hardware.cs:69
+            {
+                AgregarPlcs(dispositivo.DeviceItems, nombre, ruta, destino);
+            }
+            foreach (DeviceUserGroup subgrupo in grupo.Groups) // Hardware.cs:101
+            {
+                RecorrerGrupoDeDispositivos(subgrupo, ruta, destino);
+            }
+        }
+
+        // DeviceUserGroup no declara Name en el stub (Hardware.cs:99-106):
+        // IEngineeringObject.GetAttribute("Name") (Core.cs:89). Si lanza, el PLC
+        // sigue apareciendo con grupo/ruta null y el motivo queda en stderr.
+        private static string NombreDelGrupo(DeviceUserGroup grupo)
+        {
+            try
+            {
+                return ((IEngineeringObject)grupo).GetAttribute("Name") as string; // Core.cs:89
+            }
+            catch (Exception exc)
+            {
+                Console.Error.WriteLine("TIA worker: GetAttribute('Name') del grupo de " +
+                    "dispositivos falló (" + exc.Message + ")");
+                return null;
+            }
+        }
+
+        private static void AgregarPlcs(
+            DeviceItemComposition items, string grupo, List<string> ruta,
+            List<PlcEncontrado> destino)
         {
             // DeviceItemComposition : IEnumerable<DeviceItem> (Hardware.cs:92)
             foreach (DeviceItem item in items)
@@ -107,20 +155,20 @@ namespace TiaWorker.Operaciones
                 // probe plc-graph-create/Program.cs:253
                 if (item.GetService<SoftwareContainer>()?.Software is PlcSoftware software)
                 {
-                    destino.Add(software);
+                    destino.Add(new PlcEncontrado(software, grupo, ruta));
                 }
                 // Recursión en items anidados, igual que el probe (línea 255)
-                AgregarPlcs(item.DeviceItems, destino);
+                AgregarPlcs(item.DeviceItems, grupo, ruta, destino);
             }
         }
 
         protected PlcSoftware PlcRequerido(string nombre)
         {
-            foreach (PlcSoftware software in PlcsDelProyecto())
+            foreach (PlcEncontrado plc in PlcsDelProyecto())
             {
-                if (string.Equals(software.Name, nombre, StringComparison.Ordinal)) // Software.cs:52
+                if (string.Equals(plc.Software.Name, nombre, StringComparison.Ordinal)) // Software.cs:52
                 {
-                    return software;
+                    return plc.Software;
                 }
             }
             throw new ErrorWorkerExcepcion(TiposError.PlcNoEncontrado,
@@ -164,6 +212,27 @@ namespace TiaWorker.Operaciones
                 }
             }
             return null;
+        }
+    }
+
+    // PLC hallado con su posición en los grupos de dispositivos de hardware
+    // (ver PlcsDelProyecto en OperacionBase para las citas de los stubs).
+    public sealed class PlcEncontrado
+    {
+        public PlcSoftware Software { get; }
+
+        // Grupo padre directo; null si el PLC no está bajo ningún grupo.
+        public string Grupo { get; }
+
+        // Nombres de los grupos desde la raíz hasta el grupo padre directo;
+        // lista vacía si no hay grupo.
+        public List<string> Ruta { get; }
+
+        public PlcEncontrado(PlcSoftware software, string grupo, List<string> ruta)
+        {
+            Software = software;
+            Grupo = grupo;
+            Ruta = ruta;
         }
     }
 }

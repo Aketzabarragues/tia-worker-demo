@@ -115,7 +115,11 @@ def accion_estado(cliente: Cliente) -> None:
 
 
 def accion_listar_plcs(cliente: Cliente) -> None:
-    enviar_y_mostrar(cliente, p.LISTAR_PLCS)
+    respuesta = enviar_y_mostrar(cliente, p.LISTAR_PLCS)
+    if respuesta.ok:
+        for plc in (respuesta.data or {}).get("plcs", []):
+            ruta = "/".join(plc.get("ruta") or []) or "(sin grupo)"
+            print(f"  {plc.get('nombre')}: ruta = {ruta}")
 
 
 def accion_listar_bloques(cliente: Cliente) -> None:

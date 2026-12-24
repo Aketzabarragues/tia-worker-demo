@@ -86,10 +86,12 @@ desarrollo (Linux, sin TIA Portal). Motivos literales donde aplique.
   `TiaPortal.GlobalLibraries` + `Project.ProjectLibrary` (Core.cs:231,180).
   Siguen SIN verificar en tiempo de ejecución:
   - Que las compositions sean `IEnumerable` en tiempo de ejecución.
-  - Solo se recorren `Project.Devices`: los probes también recorren
-    `DeviceGroups` y `UngroupedDevicesGroup` (plc-graph-create/Program.cs:247);
-    `UngroupedDevicesGroup` NO existe en los stubs y los PLC bajo grupos de
-    dispositivos pueden no aparecer en `listar_plcs`.
+  - `listar_plcs` recorre `Project.Devices` y `Project.DeviceGroups`
+    recursivo (Core.cs:196-197; Hardware.cs:69, 99-109). `UngroupedDevicesGroup`
+    NO existe en los stubs (búsqueda sin resultados): los dispositivos fuera
+    de grupo quedan cubiertos por `Project.Devices`. El nombre de grupo se
+    lee vía `GetAttribute("Name")` (Core.cs:89) porque el stub no lo
+    declara: a confirmar en Windows.
   - `SystemBlockGroups` (Blocks.cs:108) no se recorre (el probe tampoco).
   - El nombre de la biblioteca del proyecto vía `GetAttribute("Name")`
     (`ProjectLibrary` no declara `Name` en Library.cs:66-74): a confirmar en

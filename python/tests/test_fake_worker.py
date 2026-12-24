@@ -87,8 +87,13 @@ def test_listar_plcs_y_bloques(proc):
     sin_conectar = pedir(proc, peticion(1, p.LISTAR_PLCS))
     assert sin_conectar["error"]["tipo"] == p.NO_CONECTADO
     pedir(proc, peticion(2, p.CONECTAR, pid=4321))
-    plcs = pedir(proc, peticion(3, p.LISTAR_PLCS))
-    assert plcs["data"]["plcs"] == ["PLC_1", "PLC_2"]
+    plcs = pedir(proc, peticion(3, p.LISTAR_PLCS))["data"]["plcs"]
+    assert [plc["nombre"] for plc in plcs] == ["PLC_1", "PLC_2"]
+    assert all({"nombre", "grupo", "ruta"} <= set(plc) for plc in plcs)
+    sin_grupo = next(plc for plc in plcs if plc["nombre"] == "PLC_1")
+    con_grupo = next(plc for plc in plcs if plc["nombre"] == "PLC_2")
+    assert sin_grupo["grupo"] is None and sin_grupo["ruta"] == []
+    assert con_grupo["grupo"] == "GrupoPrueba" and con_grupo["ruta"] == ["GrupoPrueba"]
     bloques = pedir(proc, peticion(4, p.LISTAR_BLOQUES, plc="PLC_1"))
     nombres = [b["nombre"] for b in bloques["data"]["bloques"]]
     assert nombres == ["OB1", "FB1", "DB1"]

@@ -94,16 +94,22 @@ Error: `no_conectado`.
 ### 5. `listar_plcs` — sin args (requiere conexión)
 
 Petición: `{"id": 5, "op": "listar_plcs", "args": {}}`
-Respuesta: `{"id": 5, "ok": true, "data": {"plcs": ["PLC_1", "PLC_2"]}}`
+Respuesta: `{"id": 5, "ok": true, "data": {"plcs": [{"nombre": "PLC_1", "grupo": null, "ruta": []}, {"nombre": "PLC_2", "grupo": "GrupoPrueba", "ruta": ["GrupoPrueba"]}]}}`
+Cada PLC lleva su posición en los grupos de dispositivos de hardware:
+`grupo` es el grupo padre directo (`null` si no hay) y `ruta` los nombres
+de los grupos desde la raíz hasta el grupo padre (lista vacía si no hay).
+Ruta real del worker: `Project.Devices` (Core.cs:197) + `Project.DeviceGroups`
+recursivo (Core.cs:196; Hardware.cs:69, 99-109). El nombre del grupo se lee
+vía `GetAttribute("Name")` (Core.cs:89) porque el stub no lo declara: a
+confirmar en Windows (NO_VERIFICADO.md).
 
 ### 6. `listar_bloques` — args: `plc` (cadena)
 
 Petición: `{"id": 6, "op": "listar_bloques", "args": {"plc": "PLC_1"}}`
 Respuesta: `{"id": 6, "ok": true, "data": {"bloques": [{"nombre": "OB1", "numero": 1, "lenguaje": "KOP"}, {"nombre": "FB1", "numero": 1, "lenguaje": "SCL"}]}}`
 Errores: `plc_no_encontrado`. Ruta real del worker: `PlcSoftware.BlockGroup`
-→ `Blocks` + recursión en `Groups` (verificada contra los stubs de referencia;
-solo se recorren los `Devices` del proyecto: los PLC bajo grupos de
-dispositivos pueden no aparecer, ver NO_VERIFICADO.md).
+→ `Blocks` + recursión en `Groups` (verificada contra los stubs de referencia).
+Los PLC se buscan en `Devices` + `DeviceGroups` recursivo (ver sección 5).
 
 ### 7. `listar_bibliotecas` — sin args (requiere conexión)
 
@@ -194,7 +200,7 @@ con un pid válido; "transaccion" = además `transaccion_iniciar`.
 | C2 | `portales` | `{}` | — | ok; clave `procesos` (lista con `pid`, `proyecto`, `modo`) |
 | C3 | `conectar` | `{"pid": 4321}` | — | ok; claves `pid`, `proyecto`, `modo` |
 | C4 | `proyecto_info` | `{}` | conectado | ok; claves `nombre`, `ruta` |
-| C5 | `listar_plcs` | `{}` | conectado | ok; clave `plcs` |
+| C5 | `listar_plcs` | `{}` | conectado | ok; clave `plcs`; cada PLC con `nombre`, `grupo` y `ruta` |
 | C6 | `listar_bloques` | `{"plc": "PLC_1"}` | conectado | ok; clave `bloques` |
 | C7 | `listar_bibliotecas` | `{}` | conectado | ok; clave `bibliotecas` (objetos con `nombre` y `tipo` global/proyecto) |
 | C8 | `exportar_bloque` | `{"plc": "PLC_1", "bloque": "FB1", "carpeta": <tmp>}` | conectado | ok; claves `ruta`, `bytes`; fichero existe |
