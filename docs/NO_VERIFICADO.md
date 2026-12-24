@@ -105,10 +105,16 @@ desarrollo (Linux, sin TIA Portal). Motivos literales donde aplique.
   net48`) en vez de morir, para tolerar instalaciones no estándar; si la
   ruta tampoco contiene las DLLs, `ping` lo refleja en `tia_detectada=false`
   y el resto de operaciones falla tipadas.
-- **Binding redirects**: el csproj estilo SDK auto-genera
-  `TiaWorker.exe.config`; el build de Linux solo genera un redirect para
-  `System.Runtime.CompilerServices.Unsafe` (dependencia transitiva de
-  Newtonsoft). Newtonsoft es versión única: no necesita redirect. SIN
+- **Binding redirects**: el `TiaWorker.exe.config` generado contiene SOLO
+  `<startup>` (VERIFICADO en el build de Linux: no hay ningún
+  `<assemblyBinding>`). La afirmación anterior (un redirect para
+  `System.Runtime.CompilerServices.Unsafe` como dependencia transitiva de
+  Newtonsoft) era FALSA: la nuspec de Newtonsoft.Json 13.0.3 no declara
+  ninguna dependencia para `.NETFramework4.5` (grupo vacío), la DLL se usa
+  de `lib/net45`, se copia localmente (está en el directorio de salida) y es
+  versión única 13.0.0.0 → no hace falta NINGÚN redirect. Si al compilar en
+  Windows apareciera algún redirect (dependencias transitivas distintas),
+  anótarlo en RESULTADOS.md como observación, no como premisa. SIN
   VERIFICAR: el arranque real de `TiaWorker.exe` en Windows (arriba:
   `Exec format error` en Linux).
 

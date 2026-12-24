@@ -58,9 +58,12 @@ RESULTADOS.md, tabla "Compilación y resolvedores":
   CS0433). Para probar `--resolver=siemens` hay que re-añadirlos en Windows
   (`Siemens.Collaboration.Net.TiaPortal.Packages.Openness` 21.x y
   `Siemens.Collaboration.Net.TiaPortal.Openness.Resolver` 2.x) y restaurar.
-- **Arranque del exe**: `TiaWorker.exe.config` lo auto-genera el SDK con los
-  binding redirects necesarios; el arranque real se verifica en el punto 1
-  (`ping`/`portales`).
+- **Arranque del exe**: `TiaWorker.exe.config` lo auto-genera el SDK con SOLO
+  `<startup>` (VERIFICADO en el build de Linux: no hay `<assemblyBinding>`;
+  Newtonsoft.Json 13.0.3 es versión única 13.0.0.0, copia local y sin
+  dependencias para net45: NO hacen falta binding redirects; si al compilar
+  en Windows apareciera alguno, anótalo en RESULTADOS.md como observación).
+  El arranque real se verifica en el punto 1 (`ping`/`portales`).
 
 - Apuntar en RESULTADOS.md: tabla "Compilación y resolvedores" (columna
   Notas: errores encontrados y correcciones aplicadas).
