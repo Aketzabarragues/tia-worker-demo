@@ -19,6 +19,31 @@ cd ..
 
 Aviso: todas las escrituras son solo para un PROYECTO DE PRUEBA COPIADO.
 
+## 0. Primer msbuild en Windows: corregir los errores de compilación
+
+Primer paso real en Windows: el worker NUNCA se compiló (en el entorno de
+desarrollo Linux no hay `dotnet` ni `msbuild`: `dotnet: command not found`,
+ver NO_VERIFICADO.md). Espera y corrige:
+
+- **CS0246 por `using`/namespaces**: los namespaces se dedujeron de stubs
+  compile-only (`Siemens.Engineering.SW.Blocks`, `Siemens.Engineering.SW`,
+  `Siemens.Engineering.HW`, `Siemens.Engineering.Library`). Si el ensamblado
+  real difiere, ajustar los `using` de `worker/Operaciones/*.cs`.
+- **CS0433 / MSB3277 por doble referencialización**: `<Reference HintPath>` a
+  `Siemens.Engineering.Base`/`Step7` Y `PackageReference
+  Siemens.Collaboration.Net.TiaPortal.Packages.Openness` a la vez. Si hay
+ conflicto: dejar solo una vía (según lo que exija el restore).
+- **Binding redirects de `System.Text.Json` 8.\* en net48**: sin `App.config`
+  con `AutoGenerateBindingRedirects` puede aparecer `FileNotFoundException`
+  al arrancar `TiaWorker.exe`; añadir el App.config con los bindings si
+  hiciera falta.
+- **CS0117** si `TiaPortalMode.WithoutUserInterface` no existe en la API real
+  (no aparece en el stub del enum, Core.cs:248-251): sustituir por el
+  miembro real o crear el portal solo con `WithUserInterface`.
+
+- Apuntar en RESULTADOS.md: tabla "Compilación y resolvedores" (columna
+  Notas: errores encontrados y correcciones aplicadas).
+
 ## 1. Compilar con cada resolvedor y verificar carga de Siemens.Engineering.Base
 
 - Qué hacer: compila el worker con `--resolver=propio` y con

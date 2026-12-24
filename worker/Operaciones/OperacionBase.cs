@@ -38,7 +38,7 @@ namespace TiaWorker.Operaciones
             {
                 if (transaccion != null)
                 {
-                    transaccion.Dispose();
+                    transaccion.Dispose(); // Transaction.Dispose: Core.cs:273
                     Console.Error.WriteLine("TIA worker: transacción liberada sin confirmar (" +
                         motivo + ") = rollback");
                 }
@@ -52,7 +52,7 @@ namespace TiaWorker.Operaciones
             {
                 try
                 {
-                    acceso?.Dispose();
+                    acceso?.Dispose(); // ExclusiveAccess.Dispose: Core.cs:57
                 }
                 catch (Exception exc)
                 {
