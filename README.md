@@ -10,7 +10,8 @@ que se comunica por stdin/stdout con una línea JSON por mensaje.
 ## Estructura
 
 - `python/` — cliente, protocolo, worker falso y TUI (solo biblioteca estándar).
-- `worker/` — worker C# de Openness V21 (no compilable en esta máquina Linux).
+- `worker/` — worker C# de Openness V21 (compila en Linux contra los stubs de
+  referencia; ejecutable sólo en Windows con TIA Portal V21).
 - `docs/` — protocolo, checklist de pruebas en Windows, resultados y lo no verificado.
 - `scripts/` — empaquetado Windows y prueba de coexistencia con `siemens_tia_scripting`.
 
@@ -48,8 +49,9 @@ ruff check .
 
 ## Límites
 
-- El worker C# no se ha compilado ni ejecutado aquí (sin `dotnet`, sin Windows,
-  sin TIA Portal): ver `docs/NO_VERIFICADO.md`.
+- El worker C# COMPILA aquí contra stubs de referencia (`dotnet build worker
+  -c Release`); NO se ejecuta (net48 sin mono; sin TIA Portal): ver
+  `docs/NO_VERIFICADO.md`.
 - El protocolo y el cliente están verificados solo contra el worker falso.
 - Las escrituras (`--permitir-escritura`, `--permitir-crear`) deben usarse
   exclusivamente con un proyecto de prueba copiado.

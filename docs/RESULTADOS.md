@@ -76,7 +76,7 @@ Propiedades escribibles detectadas: ______________________________
 | Carpeta | Tamaño | DLLs Siemens dentro (debe ser 0) |
 |---|---|---|
 | `dist\demo` | | |
-| `worker\bin\Release` | | |
+| `worker\bin\Release\net48` | | |
 
 ## Errores
 

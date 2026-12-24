@@ -38,8 +38,8 @@ if (-not $compilado) {
     $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
     if ($dotnet) {
         Write-Host "msbuild no disponible o falló; probando dotnet build..."
-        # Ojo: el csproj es clásico (TargetFrameworkVersion v4.8); dotnet build
-        # solo funciona con proyectos estilo SDK. Si falla, usar Visual Studio.
+        # El csproj es estilo SDK (net48): tanto dotnet build como msbuild lo
+        # compilan. La salida va a worker\bin\$Configuration\net48\.
         & dotnet build $workerProj -c $Configuration
         if ($LASTEXITCODE -eq 0) { $compilado = $true }
     }
@@ -48,7 +48,7 @@ if (-not $compilado) {
     Falta "ni msbuild ni dotnet pudieron compilar worker\TiaWorker.csproj. Instala Visual Studio Build Tools con la carga de trabajo .NET desktop."
 }
 
-$exeWorker = Join-Path $raiz "worker\bin\$Configuration\TiaWorker.exe"
+$exeWorker = Join-Path $raiz "worker\bin\$Configuration\net48\TiaWorker.exe"
 if (-not (Test-Path $exeWorker)) {
     Falta "no se generó TiaWorker.exe en $exeWorker"
 }
@@ -87,7 +87,7 @@ finally {
 
 # 3b) Worker C# con sus dependencias gestionadas (System.Text.Json.dll).
 # Las DLLs de Siemens NO se copian (Private=false); se verifica abajo.
-Copy-Item (Join-Path $raiz "worker\bin\$Configuration\*") (Join-Path $dist "worker\") -Recurse
+Copy-Item (Join-Path $raiz "worker\bin\$Configuration\net48\*") (Join-Path $dist "worker\") -Recurse
 
 # --- 4) Verificación: nada de DLLs de Siemens en dist ---
 $siemens = Get-ChildItem $dist -Recurse -Filter "Siemens*"

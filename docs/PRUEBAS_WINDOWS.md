@@ -19,27 +19,42 @@ cd ..
 
 Aviso: todas las escrituras son solo para un PROYECTO DE PRUEBA COPIADO.
 
-## 0. Primer msbuild en Windows: corregir los errores de compilación
+## 0. Compilar en Windows con la API real de TIA Portal
 
-Primer paso real en Windows: el worker NUNCA se compiló (en el entorno de
-desarrollo Linux no hay `dotnet` ni `msbuild`: `dotnet: command not found`,
-ver NO_VERIFICADO.md). Espera y corrige:
+El worker YA compila en Linux contra los stubs de referencia (`worker/ref/`;
+comando y salida literal en NO_VERIFICADO.md). Compilar contra stubs sólo
+prueba sintaxis, namespaces y firmas: en Windows con TIA Portal V21
+instalado, compila contra la API REAL:
 
-- **CS0246 por `using`/namespaces**: los namespaces se dedujeron de stubs
-  compile-only (`Siemens.Engineering.SW.Blocks`, `Siemens.Engineering.SW`,
-  `Siemens.Engineering.HW`, `Siemens.Engineering.Library`). Si el ensamblado
-  real difiere, ajustar los `using` de `worker/Operaciones/*.cs`.
-- **CS0433 / MSB3277 por doble referencialización**: `<Reference HintPath>` a
-  `Siemens.Engineering.Base`/`Step7` Y `PackageReference
-  Siemens.Collaboration.Net.TiaPortal.Packages.Openness` a la vez. Si hay
- conflicto: dejar solo una vía (según lo que exija el restore).
-- **Binding redirects de `System.Text.Json` 8.\* en net48**: sin `App.config`
-  con `AutoGenerateBindingRedirects` puede aparecer `FileNotFoundException`
-  al arrancar `TiaWorker.exe`; añadir el App.config con los bindings si
-  hiciera falta.
-- **CS0117** si `TiaPortalMode.WithoutUserInterface` no existe en la API real
-  (no aparece en el stub del enum, Core.cs:248-251): sustituir por el
-  miembro real o crear el portal solo con `WithUserInterface`.
+```powershell
+dotnet build worker -c Release -p:UseTiaPortalReferenceStubs=false `
+  -p:TiaPortalV21Dir="C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48"
+```
+
+`TiaPortalV21Dir` es opcional si la instalación está en la ruta por defecto
+(`C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48`): el
+csproj detecta las DLLs y pasa a la API real sólo con
+`-p:UseTiaPortalReferenceStubs=false`. La salida es
+`worker\bin\Release\net48\` (layout estilo SDK; NO `bin\Release\` a secas).
+
+Cosas que pueden diferir del espejo compile-only — anotarlas en
+RESULTADOS.md, tabla "Compilación y resolvedores":
+
+- **CS0246/CS0117 si la API real difiere de los stubs**: namespaces y
+  firmas se citaron de `reference-stubs/`. Los miembros más frágiles NO se
+  citan en compilación sino que se resuelven por reflexión en tiempo de
+  ejecución (`EscrituraOperaciones.CrearPortalHeadless`:
+  `TiaPortalMode.WithoutUserInterface` + constructor `TiaPortal(TiaPortalMode)`;
+  el stub los omite, Core.cs:229 y 248-251): si faltan en la DLL real,
+  `crear_proyecto` responde `api_no_verificada` (NO_VERIFICADO.md).
+- **Modo resolver Siemens**: el csproj ya no incluye los PackageReference
+  de Siemens (habrían duplicado tipos con las referencias por HintPath,
+  CS0433). Para probar `--resolver=siemens` hay que re-añadirlos en Windows
+  (`Siemens.Collaboration.Net.TiaPortal.Packages.Openness` 21.x y
+  `Siemens.Collaboration.Net.TiaPortal.Openness.Resolver` 2.x) y restaurar.
+- **Arranque del exe**: `TiaWorker.exe.config` lo auto-genera el SDK con los
+  binding redirects necesarios; el arranque real se verifica en el punto 1
+  (`ping`/`portales`).
 
 - Apuntar en RESULTADOS.md: tabla "Compilación y resolvedores" (columna
   Notas: errores encontrados y correcciones aplicadas).
@@ -51,11 +66,13 @@ ver NO_VERIFICADO.md). Espera y corrige:
 - Comando:
 
 ```powershell
-msbuild worker\TiaWorker.csproj /p:Configuration=Release
+# contra la API real de TIA (ver punto 0):
+dotnet build worker -c Release -p:UseTiaPortalReferenceStubs=false `
+  -p:TiaPortalV21Dir="C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48"
 # modo propio (por defecto):
-echo '{"id":1,"op":"ping","args":{}}' | worker\bin\Release\TiaWorker.exe --resolver=propio
-echo '{"id":2,"op":"portales","args":{}}' | worker\bin\Release\TiaWorker.exe --resolver=propio
-echo '{"id":1,"op":"ping","args":{}}' | worker\bin\Release\TiaWorker.exe --resolver=siemens
+echo '{"id":1,"op":"ping","args":{}}' | worker\bin\Release\net48\TiaWorker.exe --resolver=propio
+echo '{"id":2,"op":"portales","args":{}}' | worker\bin\Release\net48\TiaWorker.exe --resolver=propio
+echo '{"id":1,"op":"ping","args":{}}' | worker\bin\Release\net48\TiaWorker.exe --resolver=siemens
 ```
 
 - Resultado esperado: en modo `propio`, `ping` responde y `portales` lista los
@@ -86,7 +103,7 @@ echo '{"id":1,"op":"ping","args":{}}' | worker\bin\Release\TiaWorker.exe --resol
 
 ```powershell
 cd python
-python -m demo_app.tui --worker ..\worker\bin\Release\TiaWorker.exe
+python -m demo_app.tui --worker ..\worker\bin\Release\net48\TiaWorker.exe
 # opciones: 2 (ver estado), 1 (conectar), 3 (listar PLC), 4 (listar bloques), 5 (listar atributos), 6 (exportar)
 ```
 
@@ -145,7 +162,7 @@ python -m demo_app.tui --worker ..\worker\bin\Release\TiaWorker.exe
 - Comando:
 
 ```powershell
-python scripts\coexistencia.py --worker worker\bin\Release\TiaWorker.exe
+python scripts\coexistencia.py --worker worker\bin\Release\net48\TiaWorker.exe
 ```
 
 - Resultado esperado: el script degrada con mensaje claro si la rueda no está
