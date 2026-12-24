@@ -6,17 +6,19 @@
 //   Core.cs:223,233 y TiaPortalSession.cs:770; PlcBlock.Name/.Number/
 //   .ProgrammingLanguage: Blocks.cs:64-73; Export(FileInfo,
 //   ExportOptions.None): Blocks.cs:76 y BlockExporter.cs:113.
-// Las rutas NO citadas (Project -> PlcSoftwares -> bloques, bibliotecas)
-// usan reflexión y están anotadas en docs/NO_VERIFICADO.md.
+// Las rutas de PLCs/bloques/bibliotecas están verificadas contra los stubs
+// de referencia (cada llamada cita su fuente); lo que sigue sin verificar
+// está anotado en docs/NO_VERIFICADO.md.
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Threading;
 using Siemens.Engineering;
+using Siemens.Engineering.Library;
+using Siemens.Engineering.SW;
+using Siemens.Engineering.SW.Blocks;
 
 namespace TiaWorker.Operaciones
 {
@@ -110,11 +112,12 @@ namespace TiaWorker.Operaciones
 
         public object ProyectoInfo()
         {
+            ExigirResolvedor();
             PortalRequerido();
             string nombre = null;
             if (Contexto.Proyecto != null)
             {
-                nombre = NombreDe(Contexto.Proyecto);
+                nombre = Contexto.Proyecto.Name; // Project.Name: Core.cs:209
             }
             else if (Contexto.RutaProyecto != null)
             {
@@ -129,20 +132,22 @@ namespace TiaWorker.Operaciones
 
         public object ListarPlcs()
         {
-            Project proyecto = ProyectoRequerido();
-            object softwares = ObtenerPropiedad(proyecto, "PlcSoftwares"); // ruta NO citada
+            ExigirResolvedor();
             var nombres = new List<object>();
-            foreach (object software in Enumerar(softwares))
+            // Ruta verificada: OperacionBase.PlcsDelProyecto (Devices →
+            // DeviceItems → SoftwareContainer → PlcSoftware).
+            foreach (PlcSoftware software in PlcsDelProyecto())
             {
-                nombres.Add(NombreDe(software));
+                nombres.Add(software.Name); // PlcSoftware.Name: Software.cs:52
             }
             return new Dictionary<string, object> { ["plcs"] = nombres };
         }
 
         public object ListarBloques(Peticion peticion)
         {
+            ExigirResolvedor();
             string plc = peticion.TextoRequerido("plc");
-            object software = PlcRequerido(plc);
+            PlcSoftware software = PlcRequerido(plc);
             var lista = new List<object>();
             foreach (PlcBlock bloque in BloquesDelPlc(software))
             {
@@ -159,47 +164,50 @@ namespace TiaWorker.Operaciones
 
         public object ListarBibliotecas()
         {
+            ExigirResolvedor();
+            TiaPortal portal = PortalRequerido();
             Project proyecto = ProyectoRequerido();
-            // Ruta a bibliotecas NO está en el informe: se busca por reflexión
-            // cualquier propiedad cuyo nombre contenga "Libr" (NO_VERIFICADO).
-            foreach (PropertyInfo propiedad in proyecto.GetType().GetProperties())
+            var bibliotecas = new List<object>();
+            // Globales: TiaPortal.GlobalLibraries (Core.cs:231;
+            // GlobalLibraryComposition : IEnumerable<GlobalLibrary>, Library.cs:93;
+            // GlobalLibrary.Name, Library.cs:59).
+            foreach (GlobalLibrary biblioteca in portal.GlobalLibraries)
             {
-                if (propiedad.Name.IndexOf("Libr", StringComparison.OrdinalIgnoreCase) < 0)
+                bibliotecas.Add(new Dictionary<string, object>
                 {
-                    continue;
-                }
-                object valor;
-                try
-                {
-                    valor = propiedad.GetValue(proyecto, null);
-                }
-                catch (Exception exc)
-                {
-                    Console.Error.WriteLine("TIA worker: propiedad " + propiedad.Name +
-                        " ilegible (" + exc.Message + ")");
-                    continue;
-                }
-                if (valor is IEnumerable coleccion)
-                {
-                    var nombres = new List<object>();
-                    foreach (object item in coleccion)
-                    {
-                        nombres.Add(NombreDe(item));
-                    }
-                    return new Dictionary<string, object> { ["bibliotecas"] = nombres };
-                }
+                    ["nombre"] = biblioteca.Name,
+                    ["tipo"] = "global",
+                });
             }
-            throw new ErrorWorkerExcepcion(TiposError.ApiNoVerificada,
-                "no se pudo localizar la colección de bibliotecas (ruta no verificada " +
-                "contra el informe; ver docs/NO_VERIFICADO.md)");
+            // Biblioteca del proyecto: Project.ProjectLibrary (Core.cs:180;
+            // Library.cs:66). ProjectLibrary NO declara Name en el stub: vía
+            // IEngineeringObject.GetAttribute (Core.cs:89).
+            string nombreProyecto = null;
+            try
+            {
+                nombreProyecto = ((IEngineeringObject)proyecto.ProjectLibrary)
+                    .GetAttribute("Name") as string;
+            }
+            catch (Exception exc)
+            {
+                Console.Error.WriteLine("TIA worker: GetAttribute('Name') de " +
+                    "ProjectLibrary falló (" + exc.Message + ")");
+            }
+            bibliotecas.Add(new Dictionary<string, object>
+            {
+                ["nombre"] = nombreProyecto,
+                ["tipo"] = "proyecto",
+            });
+            return new Dictionary<string, object> { ["bibliotecas"] = bibliotecas };
         }
 
         public object ExportarBloque(Peticion peticion)
         {
+            ExigirResolvedor();
             string plc = peticion.TextoRequerido("plc");
             string bloque = peticion.TextoRequerido("bloque");
             string carpeta = peticion.TextoRequerido("carpeta");
-            object software = PlcRequerido(plc);
+            PlcSoftware software = PlcRequerido(plc);
             PlcBlock objetivo = BuscarBloque(software, bloque);
             if (objetivo == null)
             {

@@ -13,6 +13,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using Siemens.Engineering;
+using Siemens.Engineering.SW;
+using Siemens.Engineering.SW.Blocks;
 
 namespace TiaWorker.Operaciones
 {
@@ -81,7 +83,7 @@ namespace TiaWorker.Operaciones
             string bloque = peticion.TextoRequerido("bloque");
             string propiedad = peticion.TextoRequerido("propiedad");
             JsonElement valor = peticion.ElementoRequerido("valor");
-            object software = PlcRequerido(plc);
+            PlcSoftware software = PlcRequerido(plc);
             PlcBlock objetivo = BuscarBloque(software, bloque);
             if (objetivo == null)
             {

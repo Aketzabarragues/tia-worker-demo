@@ -6,10 +6,10 @@
 // SKILL.md:230-234); CommitOnDispose es obligatorio para persistir
 // (SKILL.md:228-230). `.Commit()` directo NO EXISTE en las referencias.
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Reflection;
 using Siemens.Engineering;
+using Siemens.Engineering.HW;
+using Siemens.Engineering.SW;
 using Siemens.Engineering.SW.Blocks;
 
 namespace TiaWorker.Operaciones
@@ -124,64 +124,52 @@ namespace TiaWorker.Operaciones
             }
         }
 
-        // --- Helpers de reflexión para rutas que NO están en el informe ---
-        // (Project -> PlcSoftwares -> bloques, bibliotecas, propiedades de
-        // PlcBlock): ver docs/NO_VERIFICADO.md. Los miembros citables
-        // (PlcBlock.Name/Number/ProgrammingLanguage/Export) se usan tipados.
+        // --- Rutas de PLCs y bloques: VERIFICADAS contra los stubs de referencia ---
+        // (antes eran conjeturas por reflexión; ver docs/NO_VERIFICADO.md).
 
-        protected static object ObtenerPropiedad(object objeto, string nombre)
+        // Project.Devices (DeviceComposition : IEnumerable<Device>, Core.cs:197 y
+        // Hardware.cs:55-58) → Device.DeviceItems (HardwareObject.DeviceItems,
+        // Hardware.cs:116) → DeviceItem.GetService<SoftwareContainer>()?.Software
+        // as PlcSoftware. Uso real idéntico: probes/plc-graph-create/Program.cs:
+        // 251-257 y probes/plc-native-write-behavior/Program.cs:412-419.
+        // SoftwareContainer es IEngineeringService (Hardware.cs:294) y su
+        // .Software es HW.Software (Hardware.cs:296); PlcSoftware hereda de
+        // HW.Software (Software.cs:45) y expone Name (Software.cs:52).
+        // LIMITACIÓN: solo se recorren los Devices del proyecto. Los probes
+        // también recorren DeviceGroups y UngroupedDevicesGroup; UNGROUPED no
+        // existe en los stubs y los PLCs bajo grupos pueden no aparecer:
+        // docs/NO_VERIFICADO.md.
+        protected List<PlcSoftware> PlcsDelProyecto()
         {
-            PropertyInfo propiedad = objeto.GetType().GetProperty(nombre);
-            if (propiedad != null)
+            var softwares = new List<PlcSoftware>();
+            foreach (Device dispositivo in ProyectoRequerido().Devices) // Core.cs:197
             {
-                return propiedad.GetValue(objeto, null);
+                AgregarPlcs(dispositivo.DeviceItems, softwares); // Hardware.cs:116
             }
-            if (objeto is IEngineeringObject ingenieria)
-            {
-                // Accesor genérico citable: Core.cs:242; uso CrossReferenceReader.cs:398
-                try
-                {
-                    return ingenieria.GetAttribute(nombre);
-                }
-                catch (Exception exc)
-                {
-                    Console.Error.WriteLine("TIA worker: GetAttribute('" + nombre + "') falló (" +
-                        exc.Message + ")");
-                }
-            }
-            return null;
+            return softwares;
         }
 
-        protected static List<object> Enumerar(object coleccion)
+        private static void AgregarPlcs(DeviceItemComposition items, List<PlcSoftware> destino)
         {
-            if (coleccion is IEnumerable enumerable)
+            // DeviceItemComposition : IEnumerable<DeviceItem> (Hardware.cs:92)
+            foreach (DeviceItem item in items)
             {
-                var lista = new List<object>();
-                foreach (object item in enumerable)
+                // GetService<T> de HardwareObject (Hardware.cs:119); patrón del
+                // probe plc-graph-create/Program.cs:253
+                if (item.GetService<SoftwareContainer>()?.Software is PlcSoftware software)
                 {
-                    lista.Add(item);
+                    destino.Add(software);
                 }
-                return lista;
+                // Recursión en items anidados, igual que el probe (línea 255)
+                AgregarPlcs(item.DeviceItems, destino);
             }
-            throw new ErrorWorkerExcepcion(TiposError.ApiNoVerificada,
-                "la propiedad consultada no es una colección enumerable (ruta no verificada " +
-                "contra el informe; ver docs/NO_VERIFICADO.md)");
         }
 
-        protected static string NombreDe(object objeto)
+        protected PlcSoftware PlcRequerido(string nombre)
         {
-            object nombre = ObtenerPropiedad(objeto, "Name");
-            return nombre as string ?? Convert.ToString(nombre);
-        }
-
-        protected object PlcRequerido(string nombre)
-        {
-            Project proyecto = ProyectoRequerido();
-            // Ruta Project -> PlcSoftwares NO está en el informe: reflexión.
-            object softwares = ObtenerPropiedad(proyecto, "PlcSoftwares");
-            foreach (object software in Enumerar(softwares))
+            foreach (PlcSoftware software in PlcsDelProyecto())
             {
-                if (string.Equals(NombreDe(software), nombre, StringComparison.Ordinal))
+                if (string.Equals(software.Name, nombre, StringComparison.Ordinal)) // Software.cs:52
                 {
                     return software;
                 }
@@ -190,56 +178,43 @@ namespace TiaWorker.Operaciones
                 "no existe el PLC '" + nombre + "'");
         }
 
-        // Recorre PlcSoftware -> colección de bloques probando nombres por
-        // reflexión; la ruta exacta NO está en el informe (NO_VERIFICADO).
-        protected static List<PlcBlock> BloquesDelPlc(object plcSoftware)
+        // plcSoftware.BlockGroup (SINGULAR, PlcBlockSystemGroup, Software.cs:47)
+        // → .Blocks (PlcBlockComposition : IEnumerable<PlcBlock>, Blocks.cs:83 y
+        // 97) + recursión en .Groups (PlcBlockUserGroupComposition :
+        // IEnumerable<PlcBlockUserGroup>, Blocks.cs:98 y 123; PlcBlockUserGroup
+        // hereda Blocks/Groups de PlcBlockGroup, Blocks.cs:114). Mismo patrón
+        // que el probe: plc-graph-create/Program.cs:261-262
+        // (group.Blocks.Concat(group.Groups.SelectMany(AllBlocks))).
+        // SystemBlockGroups (Blocks.cs:108) NO se recorre: el probe tampoco.
+        protected static List<PlcBlock> BloquesDelPlc(PlcSoftware plcSoftware)
         {
-            foreach (string nombre in new[] { "PlcBlocks", "PlcBlockGroup", "Blocks" })
-            {
-                object valor = ObtenerPropiedad(plcSoftware, nombre);
-                if (valor == null)
-                {
-                    continue;
-                }
-                if (valor is IEnumerable coleccion && !(valor is string))
-                {
-                    return FiltrarBloques(coleccion);
-                }
-                // PlcBlockGroup.Blocks: Blocks.cs:95-99
-                object blocks = ObtenerPropiedad(valor, "Blocks");
-                if (blocks is IEnumerable anidada)
-                {
-                    return FiltrarBloques(anidada);
-                }
-            }
-            throw new ErrorWorkerExcepcion(TiposError.ApiNoVerificada,
-                "no se pudo localizar la colección de bloques del PLC (ruta no verificada " +
-                "contra el informe; ver docs/NO_VERIFICADO.md)");
+            var bloques = new List<PlcBlock>();
+            AgregarBloques(plcSoftware.BlockGroup, bloques); // Software.cs:47
+            return bloques;
         }
 
-        protected static PlcBlock BuscarBloque(object plcSoftware, string nombre)
+        private static void AgregarBloques(PlcBlockGroup grupo, List<PlcBlock> destino)
+        {
+            foreach (PlcBlock bloque in grupo.Blocks) // Blocks.cs:97
+            {
+                destino.Add(bloque);
+            }
+            foreach (PlcBlockUserGroup subgrupo in grupo.Groups) // Blocks.cs:98
+            {
+                AgregarBloques(subgrupo, destino);
+            }
+        }
+
+        protected static PlcBlock BuscarBloque(PlcSoftware plcSoftware, string nombre)
         {
             foreach (PlcBlock bloque in BloquesDelPlc(plcSoftware))
             {
-                if (string.Equals(bloque.Name, nombre, StringComparison.Ordinal))
+                if (string.Equals(bloque.Name, nombre, StringComparison.Ordinal)) // Blocks.cs:71
                 {
                     return bloque;
                 }
             }
             return null;
-        }
-
-        private static List<PlcBlock> FiltrarBloques(IEnumerable coleccion)
-        {
-            var bloques = new List<PlcBlock>();
-            foreach (object item in coleccion)
-            {
-                if (item is PlcBlock bloque)
-                {
-                    bloques.Add(bloque);
-                }
-            }
-            return bloques;
         }
     }
 }
