@@ -114,7 +114,7 @@ namespace TiaWorker
             }
             catch (ErrorWorkerExcepcion exc)
             {
-                return Respuesta.Fracaso(null, exc.Tipo, exc.Mensaje);
+                return Respuesta.Fracaso(null, exc.Tipo, exc.Message);
             }
             catch (Exception exc)
             {
@@ -129,7 +129,7 @@ namespace TiaWorker
             }
             catch (ErrorWorkerExcepcion exc)
             {
-                return Respuesta.Fracaso(peticion.Id, exc.Tipo, exc.Mensaje);
+                return Respuesta.Fracaso(peticion.Id, exc.Tipo, exc.Message);
             }
             catch (Exception exc)
             {

@@ -1,84 +1,64 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!--
-  Worker C# de Openness V21 (.NET Framework 4.8).
+<Project Sdk="Microsoft.NET.Sdk">
 
-  - Las DLLs de Siemens se referencian con HintPath a $(TiaApi) y
-    <Private>False</Private> (Copy Local = false): no se copian al output.
-    Literal citado del informe 01_patrones_openness.md sección 5
-    (PlcNativeWriteProbe.csproj:26-27 y SKILL.md:91).
-  - Los PackageReference de Siemens NO deben copiar DLLs al output
-    (PrivateAssets/ExcludeAssets). Su restore NO se ejecutó en este entorno
-    Linux: ver docs/NO_VERIFICADO.md.
-  - La API del paquete Openness.Resolver no aparece en el informe (sección 7):
-    el modo "resolver=siemens" es defensivo; ver worker/Resolucion.cs.
--->
-<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!--
+    Worker C# de Openness V21 (.NET Framework 4.8), estilo SDK para poder
+    COMPILAR en Linux contra los stubs de referencia de worker/ref/
+    (copias de _referencias/tia-portal-mcp/ref/; atribución en NOTICE.md).
+
+    - Referencias Siemens con HintPath + Private=False + ExcludeAssets=runtime
+      (las DLLs NO se copian al output): literal citado de
+      TiaMcpServer.OpennessWorker/TiaMcpServer.OpennessWorker.csproj:33-49.
+    - Semántica UseTiaPortalReferenceStubs/TiaOpennessReferenceDir citada del
+      mismo csproj:9-13. Compilar contra la API REAL de TIA Portal V21
+      (solo Windows):
+        dotnet build worker -c Release -p:UseTiaPortalReferenceStubs=false ^
+          -p:TiaPortalV21Dir="C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48"
+    - Microsoft.NETFramework.ReferenceAssemblies permite compilar net48 en
+      Linux sin Mono; es una diferencia deliberada frente a la referencia
+      (allí el build asume Windows): docs/NO_VERIFICADO.md.
+    - Los PackageReference de Siemens (Openness 21.*, Openness.Resolver 2.*)
+      se QUITARON: duplicarían los tipos de las referencias por HintPath
+      (CS0433). El modo Siemens del resolvedor exige volver a añadirlos en
+      Windows: ver worker/Resolucion.cs y docs/NO_VERIFICADO.md.
+    - WinCCUnified NO se referencia: el worker no usa tipos de WinCC.
+  -->
+
   <PropertyGroup>
-    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
-    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
     <OutputType>Exe</OutputType>
-    <RootNamespace>TiaWorker</RootNamespace>
+    <TargetFramework>net48</TargetFramework>
     <AssemblyName>TiaWorker</AssemblyName>
-    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
-    <FileAlignment>512</FileAlignment>
+    <RootNamespace>TiaWorker</RootNamespace>
+    <LangVersion>latest</LangVersion>
     <Deterministic>true</Deterministic>
-    <!-- Ruta de la API de Openness V21; sobreescribible: msbuild /p:TiaApi="C:\ruta\net48" -->
-    <TiaApi Condition=" '$(TiaApi)' == '' ">C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48</TiaApi>
+    <!-- Semántica citada de TiaMcpServer.OpennessWorker.csproj:9-13 -->
+    <TiaOpennessStubReferenceDir>$(MSBuildProjectDirectory)\ref</TiaOpennessStubReferenceDir>
+    <UseTiaPortalReferenceStubs Condition=" '$(UseTiaPortalReferenceStubs)' == '' and Exists('$(TiaPortalV21Dir)\Siemens.Engineering.Base.dll') and Exists('$(TiaPortalV21Dir)\Siemens.Engineering.Step7.dll') ">false</UseTiaPortalReferenceStubs>
+    <UseTiaPortalReferenceStubs Condition=" '$(UseTiaPortalReferenceStubs)' == '' ">true</UseTiaPortalReferenceStubs>
+    <TiaOpennessReferenceDir Condition=" '$(UseTiaPortalReferenceStubs)' == 'true' ">$(TiaOpennessStubReferenceDir)</TiaOpennessReferenceDir>
+    <TiaOpennessReferenceDir Condition=" '$(UseTiaPortalReferenceStubs)' != 'true' ">$(TiaPortalV21Dir)</TiaOpennessReferenceDir>
   </PropertyGroup>
-  <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
-    <DebugSymbols>true</DebugSymbols>
-    <DebugType>full</DebugType>
-    <Optimize>false</Optimize>
-    <OutputPath>bin\Debug\</OutputPath>
-    <DefineConstants>DEBUG;TRACE</DefineConstants>
-    <ErrorReport>prompt</ErrorReport>
-    <WarningLevel>4</WarningLevel>
-  </PropertyGroup>
-  <PropertyGroup Condition=" '$(Configuration)' == 'Release' ">
-    <DebugType>pdbonly</DebugType>
-    <Optimize>true</Optimize>
-    <OutputPath>bin\Release\</OutputPath>
-    <DefineConstants>TRACE</DefineConstants>
-    <ErrorReport>prompt</ErrorReport>
-    <WarningLevel>4</WarningLevel>
-  </PropertyGroup>
+
   <ItemGroup>
-    <Reference Include="System" />
-    <Reference Include="System.Core" />
-    <Reference Include="System.Data" />
-    <Reference Include="System.Xml" />
-    <Reference Include="System.Net.Http" />
+    <!-- Reference assemblies de .NET Framework 4.8 para compilar en Linux. -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="All" />
+    <!-- JSON del wire protocol: transitorio hasta el cambio a Newtonsoft.Json
+         (commit siguiente). Restore SÍ ejecutado en este entorno. -->
+    <PackageReference Include="System.Text.Json" Version="8.*" />
   </ItemGroup>
+
   <ItemGroup>
-    <!-- Copy Local=False para TODA referencia Siemens.Engineering (SKILL.md:91). -->
+    <!-- Copy Local=False (Private=False) + ExcludeAssets=runtime: SKILL.md:91;
+         literal del csproj de referencia:33-49. -->
     <Reference Include="Siemens.Engineering.Base">
-      <HintPath>$(TiaApi)\Siemens.Engineering.Base.dll</HintPath>
+      <HintPath>$(TiaOpennessReferenceDir)\Siemens.Engineering.Base.dll</HintPath>
       <Private>False</Private>
+      <ExcludeAssets>runtime</ExcludeAssets>
     </Reference>
     <Reference Include="Siemens.Engineering.Step7">
-      <HintPath>$(TiaApi)\Siemens.Engineering.Step7.dll</HintPath>
+      <HintPath>$(TiaOpennessReferenceDir)\Siemens.Engineering.Step7.dll</HintPath>
       <Private>False</Private>
+      <ExcludeAssets>runtime</ExcludeAssets>
     </Reference>
   </ItemGroup>
-  <ItemGroup>
-    <!-- System.Text.Json para el wire protocol (informe sección 6). Versiones
-         flotantes a validar en Windows; restore NO ejecutado aquí. -->
-    <PackageReference Include="System.Text.Json" Version="8.*" />
-    <!-- Paquetes Siemens: NO copian DLLs al output (PrivateAssets/ExcludeAssets).
-         API del resolver NO documentada en el informe (sección 7): ver
-         worker/Resolucion.cs y docs/NO_VERIFICADO.md. -->
-    <PackageReference Include="Siemens.Collaboration.Net.TiaPortal.Packages.Openness" Version="21.*"
-                      PrivateAssets="All" ExcludeAssets="runtime" />
-    <PackageReference Include="Siemens.Collaboration.Net.TiaPortal.Openness.Resolver" Version="2.*"
-                      PrivateAssets="All" ExcludeAssets="runtime" />
-  </ItemGroup>
-  <ItemGroup>
-    <Compile Include="Program.cs" />
-    <Compile Include="Protocolo.cs" />
-    <Compile Include="Resolucion.cs" />
-    <Compile Include="Operaciones\OperacionBase.cs" />
-    <Compile Include="Operaciones\LecturaOperaciones.cs" />
-    <Compile Include="Operaciones\EscrituraOperaciones.cs" />
-  </ItemGroup>
-  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+
 </Project>

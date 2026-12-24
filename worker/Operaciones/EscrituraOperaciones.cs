@@ -6,11 +6,14 @@
 //   Core.cs:52, patrón SKILL.md:213-226; CommitOnDispose: Core.cs:268 y
 //   SKILL.md:228-230 (obligatorio); CanCommit: Core.cs:266 y guard
 //   Program.cs:1208; rollback = Dispose sin CommitOnDispose: SKILL.md:230-234;
-//   Projects.Create(DirectoryInfo, name): Core.cs:222; new TiaPortal(
-//   WithoutUserInterface): SKILL.md:131,142-143.
+//   Projects.Create(DirectoryInfo, name): Core.cs:222; portal headless vía
+//   reflexión (CrearPortalHeadless): SKILL.md:131,142-143; el stub no
+//   declara WithoutUserInterface ni un constructor de TiaPortal (Core.cs:229,
+//   248-251) → docs/NO_VERIFICADO.md.
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Text.Json;
 using Siemens.Engineering;
 using Siemens.Engineering.SW;
@@ -216,12 +219,48 @@ namespace TiaWorker.Operaciones
             // TiaPortal.Create NO existe: informe sección 2)
             if (Contexto.Portal == null)
             {
-                Contexto.Portal = new TiaPortal(TiaPortalMode.WithoutUserInterface);
+                Contexto.Portal = CrearPortalHeadless();
             }
             // Projects.Create(DirectoryInfo, name): Core.cs:222
             Contexto.Proyecto = Contexto.Portal.Projects.Create(new DirectoryInfo(carpeta), nombre);
             Contexto.RutaProyecto = destino;
             return new Dictionary<string, object> { ["nombre"] = nombre, ["ruta"] = destino };
+        }
+
+        // Crea el portal headless. Dos miembros de la API REAL no se pueden
+        // citar de los stubs (docs/NO_VERIFICADO.md):
+        //   - TiaPortalMode.WithoutUserInterface: el enum del stub solo
+        //     declara WithUserInterface (Core.cs:248-251); la API real lo
+        //     tiene (informe 01_patrones_openness.md:96; probes y SKILL.md).
+        //   - El TiaPortal del stub es abstract y sin constructor
+        //     (Core.cs:229); la API real tiene TiaPortal(TiaPortalMode)
+        //     concreto (informe 01_patrones_openness.md:75).
+        // Por reflexión el worker COMPILA contra los stubs en Linux y funciona
+        // contra la DLL real en Windows; si el miembro falta en tiempo de
+        // ejecución, error api_no_verificada en vez de morir.
+        private static TiaPortal CrearPortalHeadless()
+        {
+            Type tipoModo = typeof(TiaPortalMode);
+            object modo;
+            try
+            {
+                modo = Enum.Parse(tipoModo, "WithoutUserInterface");
+            }
+            catch (ArgumentException)
+            {
+                throw new ErrorWorkerExcepcion(TiposError.ApiNoVerificada,
+                    "TiaPortalMode.WithoutUserInterface no existe en el ensamblado " +
+                    "Siemens.Engineering.Base cargado (api_no_verificada); compile contra " +
+                    "la API real con -p:UseTiaPortalReferenceStubs=false y TiaPortalV21Dir");
+            }
+            ConstructorInfo constructor = typeof(TiaPortal).GetConstructor(new[] { tipoModo });
+            if (constructor == null)
+            {
+                throw new ErrorWorkerExcepcion(TiposError.ApiNoVerificada,
+                    "el constructor TiaPortal(TiaPortalMode) no existe en el ensamblado " +
+                    "Siemens.Engineering.Base cargado (api_no_verificada)");
+            }
+            return (TiaPortal)constructor.Invoke(new[] { modo });
         }
 
         // Tipado del valor según lo que devuelve GetAttribute (string/bool/int/

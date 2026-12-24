@@ -11,6 +11,8 @@ dist/
 build/
 *.exe
 *.dll
+# Excepción: stubs de compilación versionados (atribución en NOTICE.md)
+!worker/ref/*.dll
 
 # Worker C# (salidas de build en Windows)
 worker/bin/
