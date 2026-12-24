@@ -90,26 +90,48 @@ namespace TiaWorker.Operaciones
                 throw new ErrorWorkerExcepcion(TiposError.BloqueNoEncontrado,
                     "no existe el bloque '" + bloque + "' en " + plc);
             }
-            System.Reflection.PropertyInfo info = objetivo.GetType().GetProperty(propiedad);
-            if (info == null || !info.CanWrite)
+            // Las propiedades de PlcBlock son get-only en el stub V21
+            // (Blocks.cs:64-73): la vía REAL de escritura es
+            // IEngineeringObject.SetAttribute(name, value) (Blocks.cs:78) y la
+            // de lectura GetAttribute (Blocks.cs:77). Los NOMBRES de atributo
+            // válidos NO están descubiertos: docs/NO_VERIFICADO.md.
+            if (!(objetivo is IEngineeringObject ingenieria))
             {
-                throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
-                    "la propiedad '" + propiedad + "' no existe o no es escribible en " +
-                    plc + "/" + bloque);
+                throw new ErrorWorkerExcepcion(TiposError.ApiNoVerificada,
+                    "el bloque " + plc + "/" + bloque + " no expone IEngineeringObject; " +
+                    "no se pueden escribir atributos");
             }
-            object anterior = info.GetValue(objetivo, null);
-            object esperado = ConverterValor(valor, info.PropertyType);
+            object anterior;
             try
             {
-                info.SetValue(objetivo, esperado);
+                anterior = ingenieria.GetAttribute(propiedad); // Blocks.cs:77
             }
             catch (Exception exc)
             {
-                Console.Error.WriteLine("TIA worker: no se pudo fijar '" + propiedad + "' (" +
-                    exc.Message + ")");
+                throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                    "no se pudo leer el atributo '" + propiedad + "' de " + plc + "/" +
+                    bloque + " (" + exc.Message + "); revisa el nombre del atributo");
+            }
+            object esperado = ConverterValor(valor, TipoDelAtributo(anterior, valor));
+            try
+            {
+                ingenieria.SetAttribute(propiedad, esperado); // Blocks.cs:78
+            }
+            catch (Exception exc)
+            {
+                // La escritura lanzó: la transacción NO debe quedar confirmable.
+                // Rollback = Dispose sin CommitOnDispose (SKILL.md:230-234) y
+                // error con el mensaje REAL de la excepción. El rollback real
+                // depende de TIA Portal: docs/NO_VERIFICADO.md.
+                Console.Error.WriteLine("TIA worker: SetAttribute('" + propiedad +
+                    "') de " + plc + "/" + bloque + " lanzó: " + exc);
+                Contexto.LiberarTodo("escritura_fallo");
+                throw new ErrorWorkerExcepcion(TiposError.ErrorInterno,
+                    "SetAttribute('" + propiedad + "') lanzó: " + exc.Message +
+                    "; transacción liberada con rollback");
             }
             // RELEER y comparar: si el valor no cambió, fallo silencioso.
-            object releido = info.GetValue(objetivo, null);
+            object releido = ingenieria.GetAttribute(propiedad); // Blocks.cs:77
             if (!Equals(releido, esperado))
             {
                 throw new ErrorWorkerExcepcion(TiposError.FalloSilencioso,
@@ -164,9 +186,39 @@ namespace TiaWorker.Operaciones
             return new Dictionary<string, object> { ["nombre"] = nombre, ["ruta"] = destino };
         }
 
-        // Convierte el JsonElement del valor al tipo de la propiedad destino.
+        // Tipado del valor según lo que devuelve GetAttribute (string/bool/int/
+        // double); sin valor previo, heurística por la forma del JSON recibido.
+        private static Type TipoDelAtributo(object actual, JsonElement valor)
+        {
+            if (actual != null)
+            {
+                return actual.GetType();
+            }
+            if (valor.ValueKind == JsonValueKind.String)
+            {
+                return typeof(string);
+            }
+            if (valor.ValueKind == JsonValueKind.True || valor.ValueKind == JsonValueKind.False)
+            {
+                return typeof(bool);
+            }
+            if (valor.ValueKind == JsonValueKind.Number)
+            {
+                int entero;
+                return valor.TryGetInt32(out entero) ? typeof(int) : typeof(double);
+            }
+            return null;
+        }
+
+        // Convierte el JsonElement del valor al tipo del atributo destino.
         private static object ConverterValor(JsonElement elemento, Type destino)
         {
+            if (destino == null)
+            {
+                throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                    "'valor' no es convertible: forma JSON no reconocida y sin valor " +
+                    "previo que indique el tipo del atributo");
+            }
             try
             {
                 if (destino == typeof(string))
