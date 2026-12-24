@@ -1,0 +1,175 @@
+# Pruebas en Windows con TIA Portal V21
+
+Checklist para ejecutar en una máquina Windows CON TIA Portal V21 instalado.
+Nada de esto se ejecutó en el entorno Linux de desarrollo: ver
+`docs/NO_VERIFICADO.md`. Anota cada medida en `docs/RESULTADOS.md`.
+
+Preparación común:
+
+```powershell
+cd C:\ruta\a\tia-worker-demo
+# Compilar el worker (ver scripts/build_windows.ps1)
+.\scripts\build_windows.ps1
+# La TUI se ejecuta desde el subdirectorio python\:
+cd python
+# Proyecto de PRUEBA COPIADO (nunca producción):
+# copia un proyecto .ap21 a C:\Proyectos\PruebaCopiado y ábrelo con TIA.
+cd ..
+```
+
+Aviso: todas las escrituras son solo para un PROYECTO DE PRUEBA COPIADO.
+
+## 1. Compilar con cada resolvedor y verificar carga de Siemens.Engineering.Base
+
+- Qué hacer: compila el worker con `--resolver=propio` y con
+  `--resolver=siemens`; ejecuta `ping` y `portales` con cada variante.
+- Comando:
+
+```powershell
+msbuild worker\TiaWorker.csproj /p:Configuration=Release
+# modo propio (por defecto):
+echo '{"id":1,"op":"ping","args":{}}' | worker\bin\Release\TiaWorker.exe --resolver=propio
+echo '{"id":2,"op":"portales","args":{}}' | worker\bin\Release\TiaWorker.exe --resolver=propio
+echo '{"id":1,"op":"ping","args":{}}' | worker\bin\Release\TiaWorker.exe --resolver=siemens
+```
+
+- Resultado esperado: en modo `propio`, `ping` responde y `portales` lista los
+  procesos TIA abiertos (demuestra que `Siemens.Engineering.Base` cargó vía
+  AssemblyResolve). En modo `siemens`, o bien el resolver del paquete NuGet
+  configura la carga, o bien aparece error `resolvedor_no_disponible` (la API
+  del paquete no está documentada en las referencias: es esperado si Siemens
+  no expone el tipo de setup buscado).
+- Apuntar en RESULTADOS.md: tabla "Compilación y resolvedores".
+
+## 2. Diálogo de acceso de Openness
+
+- Qué hacer: cuenta cuántas veces aparece el diálogo de confirmación de
+  acceso de Openness ("TIA Portal Openness access") durante una sesión
+  completa: arranque, conectar, listar, exportar, transacción con confirmación.
+- Comando: mismo flujo que el punto 3 con TIA abierto con proyecto de prueba.
+- Resultado esperado: anotar el número exacto de diálogos (0, 1 o por
+  operación). Siemens puede pedir consentimiento la primera vez por
+  proceso/proyecto.
+- Apuntar en RESULTADOS.md: tabla "Diálogos de acceso".
+
+## 3. Tiempos de arranque, conectar y operaciones
+
+- Qué hacer: mide con la TUI (muestra el tiempo de cada acción) o con
+  cronómetro: primera petición `ping` (arranque del worker), `conectar`,
+  `listar_plcs`, `listar_bloques`, `exportar_bloque`.
+- Comando:
+
+```powershell
+cd python
+python -m demo_app.tui --worker ..\worker\bin\Release\TiaWorker.exe
+# opciones: 2 (ver estado), 1 (conectar), 3 (listar PLC), 4 (listar bloques), 5 (exportar)
+```
+
+- Resultado esperado: valores en ms/segundos anotados; el worker arranca en
+  < 5 s sin TIA y < 30 s con TIA (orientativo; anotar lo real).
+- Apuntar en RESULTADOS.md: tabla "Tiempos".
+
+## 4. Prueba del tiempo máximo (timeout del cliente)
+
+- Qué hacer: en la TUI, opción "prueba de tiempo máximo" (dormir más que el
+  límite). El cliente debe devolver error `timeout`, matar y relanzar el
+  worker, y la siguiente petición debe funcionar.
+- Comando: opción 7 de la TUI (o `python -m demo_app.tui --worker ... --timeout 2`
+  y opción de dormir 10 s).
+- Resultado esperado: respuesta `{"ok": false, "error": {"tipo": "timeout", ...}}`
+  y worker relanzado (nuevo pid en el `ping` siguiente).
+- Apuntar en RESULTADOS.md: tabla "Timeout".
+
+## 5. Transacción: confirmar, revertir y matar Python a mitad
+
+- Qué hacer: tres ejecuciones con el worker real y `--permitir-escritura`:
+  a) iniciar + cambiar_propiedad + confirmar → el cambio persiste en TIA;
+  b) iniciar + cambiar_propiedad + revertir → el cambio NO persiste;
+  c) iniciar + cambiar_propiedad + MATAR el proceso de Python (Cerrar la TUI
+  o Task Manager) → al reconectar, el cambio no debe haberse aplicado
+  (rollback por fin de stdin / pérdida de sesión Openness).
+- Comando: opción 6 de la TUI (flujo de transacción) + `taskkill /IM python.exe`
+  en el caso c).
+- Resultado esperado: a) cambio visible en TIA tras confirmar; b) cambio
+  revertido; c) sin cambio tras matar Python (anotar si TIA dejó el proyecto
+  bloqueado o exigió recuperación).
+- Apuntar en RESULTADOS.md: tabla "Transacciones".
+
+## 6. cambiar_propiedad con releer y fallo silencioso
+
+- Qué hacer: prueba una propiedad escribible (p. ej. `comentario` o `nombre`
+  de un bloque) y una de solo lectura (p. ej. `numero`).
+- Comando: opción 6 de la TUI; probar `propiedad=comentario valor=x` y
+  `propiedad=numero valor=99`.
+- Resultado esperado: la escribible devuelve OK con `valor_anterior` y
+  `valor`; la de solo lectura devuelve error `fallo_silencioso` (el worker
+  fija y RELEE; si el valor no cambió, error). Anotar qué propiedades resultaron
+  escribibles de verdad.
+- Apuntar en RESULTADOS.md: tabla "cambiar_propiedad".
+
+## 7. Coexistencia con la rueda siemens_tia_scripting
+
+- Qué hacer: con `siemens_tia_scripting` instalado (rueda externa, NO en este
+  repo), lanza la prueba de coexistencia: ambos conectados al mismo TIA a la
+  vez (lecturas y una escritura).
+- Comando:
+
+```powershell
+python scripts\coexistencia.py --worker worker\bin\Release\TiaWorker.exe
+```
+
+- Resultado esperado: el script degrada con mensaje claro si la rueda no está
+  instalada; si está, reporta qué operación ganó el acceso exclusivo, cuántos
+  diálogos aparecieron y si alguna de las dos falló con excepción recuperable.
+- Apuntar en RESULTADOS.md: tabla "Coexistencia".
+
+## 8. Empaquetado PyInstaller portable
+
+- Qué hacer: ejecuta el script de empaquetado en Windows y prueba la carpeta
+  portable en una máquina sin Python instalado (opcional).
+- Comando:
+
+```powershell
+.\scripts\build_windows.ps1
+# genera dist\demo\ con demo.exe + worker\TiaWorker.exe
+```
+
+- Resultado esperado: `dist\demo\demo.exe` arranca la TUI con `--fake` y con
+  el worker real; el script falla con mensaje claro si PyInstaller no está
+  instalado.
+- Apuntar en RESULTADOS.md: tabla "Empaquetado".
+
+## 9. Tamaño de la carpeta y DLLs de Siemens
+
+- Qué hacer: mide el tamaño de `dist\demo` y verifica que NO contiene DLLs de
+  Siemens (`Siemens.Engineering.*.dll`): Copy Local=false debe impedirlo.
+- Comando:
+
+```powershell
+Get-ChildItem dist\demo -Recurse | Measure-Object -Property Length -Sum
+Get-ChildItem dist\demo -Recurse -Filter "Siemens*"
+```
+
+- Resultado esperado: tamaño total anotado; segunda búsqueda SIN resultados
+  (si aparecen DLLs de Siemens, el empaquetado filtró algo: ancarlo).
+- Apuntar en RESULTADOS.md: tabla "Tamaños".
+
+## 10. Errores legibles: proyecto de otra versión y TIA cerrado
+
+- Qué hacer: a) intenta conectar con TIA Portal cerrado (no hay procesos);
+  b) con un proyecto guardado con otra versión de TIA (p. ej. V17), intenta
+  abrirlo/listarlo; c) lanza el worker sin `--permitir-escritura` e intenta
+  una escritura.
+- Comando: TUI con opciones 1/3/6, o peticiones directas por stdin.
+- Resultado esperado: errores JSON legibles: `pid_no_encontrado` (TIA
+  cerrado), error claro de versión (anotar el mensaje literal de Openness,
+  p. ej. "Openness version does not match" o excepción de formato), y
+  `escritura_no_permitida` sin flag. Ningún crash del worker ni hang del
+  cliente.
+- Apuntar en RESULTADOS.md: tabla "Errores".
+
+## Casos de contrato
+
+Ejecuta los casos C1..C14 de `docs/PROTOCOLO.md` contra el worker real con un
+proyecto de prueba copiado (los de escritura con `--permitir-escritura
+--permitir-crear`). Anota desviaciones en RESULTADOS.md: tabla "Contrato".
