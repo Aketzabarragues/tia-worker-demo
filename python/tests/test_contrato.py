@@ -29,6 +29,10 @@ CASOS_DE_CONTRATO: list[tuple] = [
      "conectado", ("ok", {"ruta", "bytes"})),
     ("C9", p.DORMIR, {"segundos": 0.05}, None, ("ok", {"durmio"})),
     ("C10", p.TRANSACCION_INICIAR, {"texto": "contrato"}, "conectado", ("ok", {"texto"})),
+    # C11: "comentario" es un nombre de atributo EN ESPAÑOL que probablemente
+    # no exista en la API real de Openness: a confirmar en Windows (el worker
+    # falso lo acepta; el real dependerá del nombre de atributo correcto).
+    # Ver docs/PROTOCOLO.md (tabla C11) y docs/NO_VERIFICADO.md.
     ("C11", p.CAMBIAR_PROPIEDAD,
      {"plc": "PLC_1", "bloque": "FB1", "propiedad": "comentario", "valor": "v"},
      "transaccion", ("ok", {"plc", "bloque", "propiedad", "valor_anterior", "valor"})),
