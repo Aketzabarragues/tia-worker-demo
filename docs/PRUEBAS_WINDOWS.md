@@ -31,11 +31,17 @@ dotnet build worker -c Release -p:UseTiaPortalReferenceStubs=false `
   -p:TiaPortalV21Dir="C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48"
 ```
 
-`TiaPortalV21Dir` es opcional si la instalación está en la ruta por defecto
-(`C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48`): el
-csproj detecta las DLLs y pasa a la API real sólo con
-`-p:UseTiaPortalReferenceStubs=false`. La salida es
-`worker\bin\Release\net48\` (layout estilo SDK; NO `bin\Release\` a secas).
+`TiaPortalV21Dir` tiene VALOR POR DEFECTO en el csproj (ruta V21 estándar +
+fallback V21.1; mismo esquema que `Directory.Build.props:3-7` de
+tia-portal-mcp): en Windows con TIA V21 instalado en la ruta por defecto, un
+`dotnet build worker -c Release` SIN `-p:` ya detecta las DLLs (`Exists`) y
+compila contra la API REAL. En Linux esa ruta no existe: se siguen usando los
+stubs de `worker/ref/`. El comando explícito de arriba sigue siendo válido
+para instalaciones no estándar. Si las DLLs no están en el directorio
+declarado, el target `ValidateTiaOpennessReferences` FALLA el build con
+mensaje claro (antes el HintPath quedaba roto y el error era un CS0246
+críptico). La salida es `worker\bin\Release\net48\` (layout estilo SDK; NO
+`bin\Release\` a secas).
 
 Cosas que pueden diferir del espejo compile-only — anotarlas en
 RESULTADOS.md, tabla "Compilación y resolvedores":
@@ -173,7 +179,11 @@ python scripts\coexistencia.py --worker worker\bin\Release\net48\TiaWorker.exe
 ## 8. Empaquetado PyInstaller portable
 
 - Qué hacer: ejecuta el script de empaquetado en Windows y prueba la carpeta
-  portable en una máquina sin Python instalado (opcional).
+  portable en una máquina sin Python instalado (opcional). El script REQUIERE
+  TIA Portal V21/V21.1 (lo detecta por el registro `INSTALLPATH` y las rutas
+  por defecto) y compila el worker contra la API REAL de Openness
+  (`UseTiaPortalReferenceStubs=false`); falla con mensaje claro si TIA no
+  está — nunca empaqueta contra los stubs en silencio.
 - Comando:
 
 ```powershell
@@ -183,7 +193,7 @@ python scripts\coexistencia.py --worker worker\bin\Release\net48\TiaWorker.exe
 
 - Resultado esperado: `dist\demo\demo.exe` arranca la TUI con `--fake` y con
   el worker real; el script falla con mensaje claro si PyInstaller no está
-  instalado.
+  instalado o si no encuentra TIA Portal V21/V21.1.
 - Apuntar en RESULTADOS.md: tabla "Empaquetado".
 
 ## 9. Tamaño de la carpeta y DLLs de Siemens

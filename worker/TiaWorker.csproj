@@ -9,10 +9,17 @@
       (las DLLs NO se copian al output): literal citado de
       TiaMcpServer.OpennessWorker/TiaMcpServer.OpennessWorker.csproj:33-49.
     - Semántica UseTiaPortalReferenceStubs/TiaOpennessReferenceDir citada del
-      mismo csproj:9-13. Compilar contra la API REAL de TIA Portal V21
-      (solo Windows):
+      mismo csproj:9-13. TiaPortalV21Dir TIENE VALOR POR DEFECTO (ruta V21
+      estándar + fallback V21.1; literal de Directory.Build.props:3-7 de
+      tia-portal-mcp): en Windows con TIA V21 instalado, el build DETECTA las
+      DLLs y compila contra la API REAL sin pasar -p:. En Linux la ruta no
+      existe, la detección (Exists) queda en false y se usan los stubs.
+      Forzar la API real (p. ej. instalación no estándar):
         dotnet build worker -c Release -p:UseTiaPortalReferenceStubs=false ^
-          -p:TiaPortalV21Dir="C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48"
+          -p:TiaPortalV21Dir="C:\ruta\a\PublicAPI\V21\net48"
+      El target ValidateTiaOpennessReferences (idea de
+      TiaMcpServer.OpennessWorker.csproj:51-62) FALLA con mensaje claro si las
+      DLLs no están en el directorio declarado.
     - Microsoft.NETFramework.ReferenceAssemblies permite compilar net48 en
       Linux sin Mono; es una diferencia deliberada frente a la referencia
       (allí el build asume Windows): docs/NO_VERIFICADO.md.
@@ -30,6 +37,15 @@
     <RootNamespace>TiaWorker</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Deterministic>true</Deterministic>
+    <!-- Ruta por defecto de la API pública de TIA Portal V21, con fallback
+         V21.1 (mismo esquema que Directory.Build.props:3-7 de
+         tia-portal-mcp: "V21 first, then the same 21.0.0.0 API folder
+         shipped with V21.1"). Deben evaluarse ANTES de las condiciones de
+         UseTiaPortalReferenceStubs. En Linux la ruta no existe: Exists(...)
+         queda en false y se usan los stubs de worker/ref/ (el build de
+         Linux NO cambia). -->
+    <TiaPortalV21Dir Condition=" '$(TiaPortalV21Dir)' == '' ">C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48</TiaPortalV21Dir>
+    <TiaPortalV21Dir Condition=" !Exists('$(TiaPortalV21Dir)\Siemens.Engineering.Base.dll') and Exists('C:\Program Files\Siemens\Automation\Portal V21.1\PublicAPI\V21\net48\Siemens.Engineering.Base.dll') ">C:\Program Files\Siemens\Automation\Portal V21.1\PublicAPI\V21\net48</TiaPortalV21Dir>
     <!-- Semántica citada de TiaMcpServer.OpennessWorker.csproj:9-13 -->
     <TiaOpennessStubReferenceDir>$(MSBuildProjectDirectory)\ref</TiaOpennessStubReferenceDir>
     <UseTiaPortalReferenceStubs Condition=" '$(UseTiaPortalReferenceStubs)' == '' and Exists('$(TiaPortalV21Dir)\Siemens.Engineering.Base.dll') and Exists('$(TiaPortalV21Dir)\Siemens.Engineering.Step7.dll') ">false</UseTiaPortalReferenceStubs>
@@ -63,5 +79,21 @@
       <ExcludeAssets>runtime</ExcludeAssets>
     </Reference>
   </ItemGroup>
+
+  <!-- Idea replicada de TiaMcpServer.OpennessWorker.csproj:51-62
+       (ValidateTiaOpennessReferences): comprobar ANTES de resolver que las
+       DLLs de referencia existen donde se dijo. Sin este target, un
+       -p:UseTiaPortalReferenceStubs=false con TiaPortalV21Dir vacío o con una
+       ruta inexistente producía un HintPath roto (CS0246 críptico) en vez de
+       un fallo claro. La comprobación de versión 21.0.0.0 con
+       GetAssemblyIdentity de la referencia NO se replica: los stubs son
+       21.0.0.0 y la carpeta PublicAPI\V21\net48 de V21.1 contiene la misma
+       API 21.0.0.0 (Directory.Build.props:2), así que no aporta señal aquí. -->
+  <Target Name="ValidateTiaOpennessReferences" BeforeTargets="ResolveReferences">
+    <Message Importance="High"
+             Text="Referencias Openness: $(TiaOpennessReferenceDir) (UseTiaPortalReferenceStubs=$(UseTiaPortalReferenceStubs))" />
+    <Error Condition=" !Exists('$(TiaOpennessReferenceDir)\Siemens.Engineering.Base.dll') or !Exists('$(TiaOpennessReferenceDir)\Siemens.Engineering.Step7.dll') "
+           Text="No se encontraron las DLLs de referencia de TIA Portal Openness en '$(TiaOpennessReferenceDir)'. En Windows: instala TIA Portal V21/V21.1 o indica su carpeta PublicAPI\V21\net48 con -p:TiaPortalV21Dir=...; en Linux/CI: compila con -p:UseTiaPortalReferenceStubs=true para usar los stubs de worker/ref/." />
+  </Target>
 
 </Project>

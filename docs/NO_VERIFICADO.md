@@ -15,13 +15,28 @@ desarrollo (Linux, sin TIA Portal). Motivos literales donde aplique.
   $ dotnet build worker -c Release
     Determining projects to restore...
     All projects are up-to-date for restore.
+    Referencias Openness: /root/proyectos/tia-worker-demo/worker/ref (UseTiaPortalReferenceStubs=true)
     TiaWorker -> /root/proyectos/tia-worker-demo/worker/bin/Release/net48/TiaWorker.exe
 
   Build succeeded.
       0 Warning(s)
       0 Error(s)
 
-  Time Elapsed 00:00:00.79
+  Time Elapsed 00:00:00.81
+  ```
+
+- **El build contra la API real FALLA con mensaje claro cuando TIA no está**:
+  el csproj define `TiaPortalV21Dir` con valor por defecto (ruta V21 estándar
+  + fallback V21.1, esquema de `Directory.Build.props:3-7` de tia-portal-mcp)
+  y el target `ValidateTiaOpennessReferences` comprueba las DLLs antes de
+  resolver. En Linux (sin TIA) la detección automática `Exists(...)` queda en
+  false y se siguen usando los stubs; forzar la API real falla así:
+
+  ```text
+  $ dotnet build worker -c Release -p:UseTiaPortalReferenceStubs=false
+  ...
+  error : No se encontraron las DLLs de referencia de TIA Portal Openness en
+  'C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48'. ...
   ```
 
 - **COMPILAR NO es FUNCIONAR**: los stubs lanzan `NotSupportedException` en
@@ -159,12 +174,16 @@ ejecución, responde el tipo de error `api_no_verificada`. Estos son los casos:
 
 ## Scripts de Windows
 
-- `scripts/build_windows.ps1` (PowerShell) NO se ejecutó aquí (Linux). Las
-  rutas de salida se actualizaron al layout estilo SDK
-  (`worker\bin\$Configuration\net48\`), pero la lógica de fallback
-  msbuild/dotnet y el empaquetado PyInstaller (`demo.exe`) no están
-  probados. PyInstaller 6.22.3 existe en esta máquina Linux pero no puede
-  cross-compilar a Windows.
+- `scripts/build_windows.ps1` (PowerShell) NO se ejecutó aquí (Linux).
+  Compila contra la API REAL (`-p:UseTiaPortalReferenceStubs=false` +
+  `TiaPortalV21Dir` detectado por registro/rutas por defecto) y FALLA si no
+  encuentra TIA Portal V21/V21.1: nunca empaqueta contra los stubs en
+  silencio. Las rutas de salida se actualizaron al layout estilo SDK
+  (`worker\bin\$Configuration\net48\`), pero la lógica de detección del
+  registro, el fallback msbuild/dotnet y el empaquetado PyInstaller
+  (`demo.exe`) no están probados (tampoco se verificó la sintaxis del script:
+  no hay pwsh en esta máquina). PyInstaller 6.22.3 existe en esta máquina
+  Linux pero no puede cross-compilar a Windows.
 - `scripts/coexistencia.py` NO se ejecutó aquí: la rueda
   `siemens_tia_scripting` no está instalada y TIA no existe en Linux. La
   degradación por ausencia de la rueda se prueba parcialmente (mensaje),
