@@ -163,8 +163,14 @@ namespace TiaWorker.Operaciones
                     "; transacción liberada con rollback");
             }
             // RELEER y comparar: si el valor no cambió, fallo silencioso.
+            // Comparación TOLERANTE (precedente zc, bloques.py:308:
+            // str(actual).strip() != str(valor).strip()): Openness podría
+            // devolver el atributo en otro tipo boxed o normalizado (p. ej.
+            // una cadena para Number); con Equals se daría un
+            // fallo_silencioso FALSO. Se normalizan ambos lados a string.
             object releido = ingenieria.GetAttribute(propiedad); // Blocks.cs:77
-            if (!Equals(releido, valorNuevo))
+            if (!string.Equals(TextoNormalizado(releido), TextoNormalizado(valorNuevo),
+                    StringComparison.Ordinal))
             {
                 throw new ErrorWorkerExcepcion(TiposError.FalloSilencioso,
                     "la propiedad '" + propiedad + "' de " + plc + "/" + bloque +
@@ -204,14 +210,16 @@ namespace TiaWorker.Operaciones
                 "escribibles de un bloque son Name (cadena) y Number (entero)");
         }
 
-        // Validación del valor con las reglas verificadas de zc
-        // (informe 13_number_validacion_fix.md):
+        // Validación del valor. Reglas de zc (backend/zc_suite/tia_ops/
+        // bloques.py), citadas con su línea exacta:
         //   - Name: cadena no vacía tras strip; se usa la versión strippeada
-        //     (validar_nombre, backend/zc_suite/tia_ops/bloques.py:237-255).
-        //   - Number: entero (incluido 0); se rechazan bool, float y cadenas
-        //     (validar_numero, mismo fichero). DESVÍA menor: zc normaliza
-        //     cadenas numéricas ("123"→123) en su frontera Python; el demo
-        //     exige el entero JSON directamente.
+        //     (validar_nombre, bloques.py:237-255).
+        //   - Number: entero NO NEGATIVO (incluido 0); se rechazan bool,
+        //     float, cadenas y negativos (validar_numero, bloques.py:201-234;
+        //     "entero no negativo" en su docstring :204 y la regla `valor >= 0`
+        //     en :221). DESVÍA menor: zc normaliza cadenas numéricas
+        //     ("123"→123) en su frontera Python; el demo exige el entero JSON
+        //     directamente.
         //   - Tipo pasado a SetAttribute: NATIVO (string/int), NO str(valor)
         //     como hace el SDK de zc (bloques.py:301 `value=str(valor)`): ese
         //     str() pertenece a la frontera de su SDK nativo y no es
@@ -242,16 +250,31 @@ namespace TiaWorker.Operaciones
                     "'valor' de Number debe ser un entero (se rechazan bool, float " +
                     "y cadenas)");
             }
+            int numero;
             try
             {
-                return valor.ToObject<int>();
+                numero = valor.ToObject<int>();
             }
             catch (OverflowException)
             {
                 throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
                     "'valor' de Number es un entero fuera de rango");
             }
+            // zc rechaza los negativos: el número de un bloque es un entero
+            // NO negativo (validar_numero, bloques.py:201-234; regla en :221).
+            if (numero < 0)
+            {
+                throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                    "'valor' de Number debe ser un entero no negativo (0, 1, 2, ...)");
+            }
+            return numero;
         }
+
+        // Normalización para la comparación tolerante del releer: igual que
+        // zc hace con str(x).strip() (bloques.py:308). Convert.ToString(null)
+        // devuelve "" y nunca lanza.
+        private static string TextoNormalizado(object valor) =>
+            Convert.ToString(valor).Trim();
 
         public object CrearProyecto(Peticion peticion)
         {
@@ -274,6 +297,14 @@ namespace TiaWorker.Operaciones
             }
             ExigirResolvedor();
             string carpeta = peticion.TextoRequerido("carpeta");
+            // Validar antes de Directory.CreateDirectory(""): con carpeta
+            // vacía lanzaba ArgumentException y salía error_interno, mientras
+            // el contrato (y el fake) quieren parametros_invalidos.
+            if (carpeta.Trim().Length == 0)
+            {
+                throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                    "'carpeta' debe ser una ruta no vacía");
+            }
             string nombre = peticion.TextoRequerido("nombre");
             if (nombre.Length == 0 || Path.GetFileName(nombre) != nombre)
             {

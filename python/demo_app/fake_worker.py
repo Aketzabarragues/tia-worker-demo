@@ -214,7 +214,7 @@ class FakeWorker:
 
     def op_exportar_bloque(self, args: dict[str, Any]) -> dict[str, Any]:
         plc, bloque, carpeta = args["plc"], args["bloque"], args["carpeta"]
-        if not isinstance(carpeta, str) or not carpeta:
+        if not isinstance(carpeta, str) or not carpeta.strip():
             raise ErrorFake(p.PARAMETROS_INVALIDOS, "'carpeta' debe ser una ruta no vacía")
         bloque_dict = self._bloque(plc, bloque)
         os.makedirs(carpeta, exist_ok=True)
@@ -316,11 +316,13 @@ class FakeWorker:
                                 "'valor' de Name debe ser una cadena no vacía")
             valor = valor.strip()
         else:  # Number
-            # Regla de zc (informe 13): entero incluido 0; bool rechazado pese
-            # a isinstance(True, int).
-            if not isinstance(valor, int) or isinstance(valor, bool):
+            # Regla de zc (bloques.py:201-234, validar_numero): entero NO
+            # negativo incluido 0; bool rechazado pese a isinstance(True, int);
+            # los negativos se rechazan igual que en el worker real.
+            if not isinstance(valor, int) or isinstance(valor, bool) or valor < 0:
                 raise ErrorFake(p.PARAMETROS_INVALIDOS,
-                                "'valor' de Number debe ser un entero")
+                                "'valor' de Number debe ser un entero no negativo "
+                                "(0, 1, 2, ...)")
         bloque = self._bloque(plc, nombre)
         clave = _ATRIBUTOS_A_CLAVES[propiedad]
         anterior = bloque.get(clave)
@@ -357,7 +359,7 @@ class FakeWorker:
                 f"({self.transaccion['texto']!r}); confirma o revierte primero",
             )
         carpeta, nombre = args["carpeta"], args["nombre"]
-        if not isinstance(carpeta, str) or not carpeta:
+        if not isinstance(carpeta, str) or not carpeta.strip():
             raise ErrorFake(p.PARAMETROS_INVALIDOS, "'carpeta' debe ser una ruta no vacía")
         if not isinstance(nombre, str) or not nombre or os.path.basename(nombre) != nombre:
             raise ErrorFake(

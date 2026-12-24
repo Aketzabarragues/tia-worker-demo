@@ -101,7 +101,10 @@ de los grupos desde la raíz hasta el grupo padre (lista vacía si no hay).
 Ruta real del worker: `Project.Devices` (Core.cs:197) + `Project.DeviceGroups`
 recursivo (Core.cs:196; Hardware.cs:69, 99-109). El nombre del grupo se lee
 vía `GetAttribute("Name")` (Core.cs:89) porque el stub no lo declara: a
-confirmar en Windows (NO_VERIFICADO.md).
+confirmar en Windows (NO_VERIFICADO.md). El worker REAL exige además proyecto
+accesible: sin proyecto responde `proyecto_no_disponible` (no
+`no_conectado`); el fake solo exige conexión (diferencia documentada a
+propósito, no igualada).
 
 ### 6. `listar_bloques` — args: `plc` (cadena)
 
@@ -118,7 +121,9 @@ Respuesta: `{"id": 7, "ok": true, "data": {"bibliotecas": [{"nombre": "LibreriaG
 El worker real mezcla las globales (`TiaPortal.GlobalLibraries`, `tipo:
 "global"`) y la biblioteca del proyecto (`Project.ProjectLibrary`, `tipo:
 "proyecto"`; su nombre sale de `GetAttribute("Name")` porque el stub no
-declara `Name`: a confirmar en Windows).
+declara `Name`: a confirmar en Windows). El worker REAL exige proyecto
+accesible (sin él, `proyecto_no_disponible`); el fake solo exige conexión
+(misma diferencia documentada que en `listar_plcs`).
 
 ### 8. `exportar_bloque` — args: `plc`, `bloque`, `carpeta`
 
@@ -153,15 +158,18 @@ Petición: `{"id": 11, "op": "cambiar_propiedad", "args": {"plc": "PLC_1", "bloq
 Respuesta: `{"id": 11, "ok": true, "data": {"plc": "PLC_1", "bloque": "FB1", "propiedad": "Name", "valor_anterior": "FB1", "valor": "FB1_nuevo"}}`
 Las propiedades escribibles están en whitelist, alineadas con la referencia
 zc-automation-suite: `Name` (cadena no vacía; se usa strippeada) y `Number`
-(entero; `PROPIEDADES_EDITABLES = {"Name", "Number"}`,
-`backend/zc_suite/tia_ops/bloques.py:58`). Cualquier otra propiedad
-(p. ej. las offline `Title`, `Comment`, `Author`, `Version`, ruta del
-simulador SD en `simatic/sd/propiedades.py:46`) responde
+(entero NO negativo, incluido 0; `PROPIEDADES_EDITABLES = {"Name", "Number"}`,
+`backend/zc_suite/tia_ops/bloques.py:58`; negativos rechazados por
+`validar_numero`, `bloques.py:201-234`, regla en `:221`). Cualquier otra
+propiedad (p. ej. las offline `Title`, `Comment`, `Author`, `Version`, ruta
+del simulador SD en `simatic/sd/propiedades.py:46`) responde
 `parametros_invalidos`. La validación del valor va ANTES de tocar TIA.
 El worker real escribe con `IEngineeringObject.SetAttribute` (tipo NATIVO:
 string/int) y RELEE con `GetAttribute` (las propiedades CLR de `PlcBlock`
-son get-only): si el valor releído no cambió responde `fallo_silencioso`;
-si la escritura lanza, libera la transacción con rollback y responde
+son get-only): si el valor releído no cambió responde `fallo_silencioso`
+(comparación tolerante normalizada a string, como zc:
+`str(actual).strip() != str(valor).strip()`, `bloques.py:308`); si la
+escritura lanza, libera la transacción con rollback y responde
 `error_interno` con el mensaje real. Errores: `escritura_no_permitida`,
 `transaccion_no_activa`, `parametros_invalidos`, `plc_no_encontrado`,
 `bloque_no_encontrado`, `fallo_silencioso`, `error_interno`.
@@ -185,10 +193,10 @@ activa: error `transaccion_no_activa` (caso cubierto por C13).
 Petición: `{"id": 14, "op": "crear_proyecto", "args": {"carpeta": "C:\\Proyectos\\Pruebas", "nombre": "ProyectoContrato"}}`
 Respuesta: `{"id": 14, "ok": true, "data": {"nombre": "ProyectoContrato", "ruta": "C:\\Proyectos\\Pruebas\\ProyectoContrato"}}`
 Solo crea dentro de la carpeta indicada. Errores: `escritura_no_permitida`,
-`crear_proyecto_no_permitido`, `parametros_invalidos` (nombre con
-separadores, fuera de la carpeta, o transacción activa: crear/abrir/cerrar
-proyectos dentro de una transacción está prohibido por las referencias,
-SKILL.md:236-239).
+`crear_proyecto_no_permitido`, `parametros_invalidos` (`carpeta` vacía,
+nombre con separadores, fuera de la carpeta, o transacción activa:
+crear/abrir/cerrar proyectos dentro de una transacción está prohibido por
+las referencias, SKILL.md:236-239).
 
 ### 15. `listar_atributos` — args: `plc`, `bloque` (requiere conexión)
 
@@ -196,13 +204,15 @@ Petición: `{"id": 15, "op": "listar_atributos", "args": {"plc": "PLC_1", "bloqu
 Respuesta: `{"id": 15, "ok": true, "data": {"atributos": [{"nombre": "Name", "acceso": "lectura_y_escritura"}, {"nombre": "Title", "acceso": "solo_lectura"}]}}`
 Errores: `plc_no_encontrado`, `bloque_no_encontrado`. Ruta real del worker:
 `IEngineeringObject.GetAttributeInfos()` (Core.cs:91) →
-`EngineeringAttributeInfo.Name` (Core.cs:30) + `.AccessMode` (Core.cs:31).
+`EngineeringAttributeInfo.Name` (Core.cs:31) + `.AccessMode` (Core.cs:32).
 El string `acceso` es un mapeo PROPIO del demo del enum del stub
 `EngineeringAttributeAccessMode` (None=0, Read=1, Write=2, ReadWrite=3,
 Core.cs:22-27): `ninguno`, `solo_lectura`, `solo_escritura`,
 `lectura_y_escritura`; un valor fuera de esos cuatro se informa como
-número. Los nombres de atributo REALES se verán en Windows
-(NO_VERIFICADO.md); el ejemplo muestra la forma esperada.
+número. El fake devuelve nombres estilo Openness (Name, Number, Title,
+Comment, Author, Version) con sus modos de acceso. Los nombres de atributo
+REALES se verán en Windows (NO_VERIFICADO.md); el ejemplo muestra la forma
+esperada.
 
 ## Casos de contrato (C1..C15)
 

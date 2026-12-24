@@ -250,6 +250,10 @@ def test_cambiar_propiedad_valida_tipos(proc):
     cero = pedir(proc, peticion(6, p.CAMBIAR_PROPIEDAD, plc="PLC_1", bloque="FB1",
                                 propiedad="Number", valor=0))
     assert cero["ok"] is True and cero["data"]["valor"] == 0
+    # Negativos rechazados (regla zc: entero NO negativo, bloques.py:201-234).
+    negativo = pedir(proc, peticion(7, p.CAMBIAR_PROPIEDAD, plc="PLC_1", bloque="FB1",
+                                    propiedad="Number", valor=-1))
+    assert negativo["error"]["tipo"] == p.PARAMETROS_INVALIDOS
 
 
 def test_revertir_explicita_registra_journal(tmp_path):
@@ -305,6 +309,9 @@ def test_crear_proyecto_proteccion_y_creacion(tmp_path):
                                              carpeta=str(tmp_path / "sub"),
                                              nombre=os.path.join(os.pardir, "fuera")))
         assert ruta_absoluta["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+        carpeta_vacia = pedir(proc, peticion(4, p.CREAR_PROYECTO, carpeta="",
+                                             nombre="ProyectoVacio"))
+        assert carpeta_vacia["error"]["tipo"] == p.PARAMETROS_INVALIDOS
 
 
 def test_crear_proyecto_con_transaccion_activa_falla(tmp_path):

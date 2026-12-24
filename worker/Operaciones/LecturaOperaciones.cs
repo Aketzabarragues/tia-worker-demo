@@ -187,8 +187,8 @@ namespace TiaWorker.Operaciones
                     "no existe el bloque '" + bloque + "' en " + plc);
             }
             // GetAttributeInfos(): IEngineeringObject (Core.cs:91) →
-            // IList<EngineeringAttributeInfo>; Name (Core.cs:30) y AccessMode
-            // (Core.cs:31). PlcBlock implementa IEngineeringObject en el stub
+            // IList<EngineeringAttributeInfo>; Name (Core.cs:31) y AccessMode
+            // (Core.cs:32). PlcBlock implementa IEngineeringObject en el stub
             // (Blocks.cs:62), pero se comprueba por si el ensamblado real cambia.
             if (!(objetivo is IEngineeringObject ingenieria))
             {
@@ -201,8 +201,8 @@ namespace TiaWorker.Operaciones
             {
                 atributos.Add(new Dictionary<string, object>
                 {
-                    ["nombre"] = info.Name, // Core.cs:30
-                    ["acceso"] = DescribirAcceso(info.AccessMode), // Core.cs:31
+                    ["nombre"] = info.Name, // Core.cs:31
+                    ["acceso"] = DescribirAcceso(info.AccessMode), // Core.cs:32
                 });
             }
             return new Dictionary<string, object> { ["atributos"] = atributos };
