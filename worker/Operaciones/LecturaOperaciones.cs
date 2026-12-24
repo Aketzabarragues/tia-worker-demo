@@ -213,6 +213,11 @@ namespace TiaWorker.Operaciones
             string plc = peticion.TextoRequerido("plc");
             string bloque = peticion.TextoRequerido("bloque");
             string carpeta = peticion.TextoRequerido("carpeta");
+            if (carpeta.Trim().Length == 0)
+            {
+                throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                    "'carpeta' debe ser una ruta no vacía");
+            }
             PlcSoftware software = PlcRequerido(plc);
             PlcBlock objetivo = BuscarBloque(software, bloque);
             if (objetivo == null)
@@ -220,8 +225,15 @@ namespace TiaWorker.Operaciones
                 throw new ErrorWorkerExcepcion(TiposError.BloqueNoEncontrado,
                     "no existe el bloque '" + bloque + "' en " + plc);
             }
-            Directory.CreateDirectory(carpeta);
             string xmlPath = Path.Combine(carpeta, plc + "_" + bloque + ".xml");
+            // No sobrescribir en silencio un fichero existente.
+            if (File.Exists(xmlPath))
+            {
+                throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                    "el destino ya existe: " + xmlPath + " (exportar_bloque no " +
+                    "sobrescribe; usa otra carpeta o borra el fichero)");
+            }
+            Directory.CreateDirectory(carpeta);
             // Export(FileInfo, ExportOptions.None): Blocks.cs:76; uso BlockExporter.cs:113
             objetivo.Export(new FileInfo(xmlPath), ExportOptions.None);
             return new Dictionary<string, object> { ["ruta"] = xmlPath };
@@ -230,10 +242,12 @@ namespace TiaWorker.Operaciones
         public object Dormir(Peticion peticion)
         {
             double segundos = peticion.NumeroRequerido("segundos");
-            if (segundos < 0)
+            // Tope: (int)(segundos * 1000) desborda int pasados ~2147483 s y
+            // caía en error_interno; 3600 s (1 h) sobra para una demo.
+            if (segundos < 0 || segundos > 3600)
             {
                 throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
-                    "'segundos' debe ser un número >= 0");
+                    "'segundos' debe ser un número entre 0 y 3600");
             }
             Thread.Sleep((int)(segundos * 1000));
             return new Dictionary<string, object> { ["durmio"] = segundos };

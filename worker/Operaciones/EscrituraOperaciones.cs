@@ -201,7 +201,11 @@ namespace TiaWorker.Operaciones
             }
             Directory.CreateDirectory(carpeta);
             string destino = Path.GetFullPath(Path.Combine(carpeta, nombre));
-            string baseDir = Path.GetFullPath(carpeta);
+            // GetFullPath conserva el separador final de 'carpeta' y la
+            // comparación de contención fallaría espuriamente ("C:\tmp" vs
+            // "C:\tmp\"): normaliza quitando los separadores finales.
+            string baseDir = Path.GetFullPath(carpeta).TrimEnd(
+                Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             if (!destino.StartsWith(baseDir + Path.DirectorySeparatorChar,
                     StringComparison.OrdinalIgnoreCase))
             {

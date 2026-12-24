@@ -34,8 +34,20 @@ namespace TiaWorker
 
         public static int Main(string[] args)
         {
-            Console.InputEncoding = new UTF8Encoding(false); // Program.cs:48-49
-            Console.OutputEncoding = new UTF8Encoding(false);
+            try
+            {
+                Console.InputEncoding = new UTF8Encoding(false); // OpennessWorker/Program.cs:48-49
+                Console.OutputEncoding = new UTF8Encoding(false);
+            }
+            catch (Exception exc)
+            {
+                // En .NET Framework estos setters pueden lanzar IOException con
+                // stdin en pipe: morir aquí mataría el worker sin responder
+                // JSON. Degradar con aviso a stderr y continuar.
+                Console.Error.WriteLine("TIA worker: no se pudo fijar la codificación " +
+                    "UTF-8 de la consola (" + exc.Message + "); se continúa con la " +
+                    "codificación del sistema");
+            }
 
             bool permitirEscritura = ArgsTiene(args, "--permitir-escritura");
             bool permitirCrear = ArgsTiene(args, "--permitir-crear");
