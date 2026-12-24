@@ -19,6 +19,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   `Project.DeviceGroups`); compilación del worker en Linux contra stubs
   Openness V21 (csproj estilo SDK + DLLs en `worker/ref/`, atribución MIT en
   NOTICE.md). Suite: 72 tests.
+- 2026-12-24: `TiaPortalV21Dir` con valor por defecto en el csproj (V21
+  estándar + fallback V21.1, esquema de `Directory.Build.props:3-7` de
+  tia-portal-mcp) y target `ValidateTiaOpennessReferences` que falla con
+  mensaje claro si faltan las DLLs. `scripts/build_windows.ps1` detecta TIA
+  por registro/rutas, compila contra la API REAL y falla si TIA no está.
+  Bandera `--simular-fallo-silencioso` en el fake worker. Suite: 73 tests.
 
 ### Changed
 
@@ -30,9 +36,37 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   suite); docs, TUI y worker falso alineados; rutas de salida del worker
   actualizadas al layout estilo SDK (`bin\Release\net48\`) en docs y
   `scripts/build_windows.ps1`.
+- 2026-12-24: `cambiar_propiedad` del fake: propiedad fuera de la whitelist
+  → `parametros_invalidos` (antes `fallo_silencioso`, divergía del worker
+  real y de PROTOCOLO.md); el fallo silencioso es demostrable con
+  `--simular-fallo-silencioso`. `listar_atributos` del fake con nombres de
+  atributo estilo Openness (Name, Number, Title, Comment, Author, Version).
+- 2026-12-24: `Number` debe ser entero NO negativo (regla zc `validar_numero`,
+  `bloques.py:201-234`) en worker real y fake; la comparación tras escribir
+  es ahora tolerante, normalizada a string (precedente zc `bloques.py:308`);
+  `crear_proyecto` con `carpeta` vacía → `parametros_invalidos` (antes
+  `error_interno` por `Directory.CreateDirectory("")`). PROTOCOLO.md:
+  diferencias de requisitos proyecto/conexión documentadas.
 
 ### Fixed
 
+- 2026-12-24: El worker ya NO muere al arrancar: `Program.Main` envuelve el
+  bucle en try/catch (motivo a stderr, código de salida ≠ 0, SIN JSON en
+  stdout) y la comprobación de versión del AssemblyResolve DEGRADA (stderr +
+  `resolvedor_no_disponible`) en vez de lanzar el literal de SKILL.md:81-82.
+  Documentado en NO_VERIFICADO.md junto a la desviación del fallback de
+  registro (SKILL.md:109).
+- 2026-12-24: En Windows se compilaría y empaquetaría contra los STUBS sin
+  avisar (`TiaPortalV21Dir` no definido → HintPath roto; el script no pasaba
+  `-p:`): corregido con el valor por defecto + target de validación +
+  detección de TIA en `build_windows.ps1`.
+- 2026-12-24: Docs corregidos: afirmación FALSA de binding redirects
+  (`TiaWorker.exe.config` solo lleva `<startup>`; Newtonsoft 13.0.3 net45 sin
+  dependencias, versión única 13.0.0.0, copia local); afirmación FALSA de que
+  `TiaPortalV21Dir` es opcional y el csproj detecta las DLLs; citas Core.cs
+  con off-by-one (Name es :31, AccessMode es :32); comentario de
+  `Protocolo.cs` sobre claves de diccionario (SÍ se renombran con camelCase;
+  verificadas todas las claves del protocolo: minúsculas).
 - 2026-12-24: Orden de registro del resolvedor: `AssemblyResolve` se registra
   como primera instrucción de `Main` y el código que transporta tipos
   Openness vive en `Program.EjecutarBucle` marcado `[MethodImpl(NoInlining)]`

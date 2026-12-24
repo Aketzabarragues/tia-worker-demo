@@ -52,6 +52,10 @@ ruff check .
 - El worker C# COMPILA aquí contra stubs de referencia (`dotnet build worker
   -c Release`); NO se ejecuta (net48 sin mono; sin TIA Portal): ver
   `docs/NO_VERIFICADO.md`.
+- `scripts/build_windows.ps1` compila contra la API REAL de Openness: REQUIERE
+  TIA Portal V21/V21.1 instalado (detección por registro `INSTALLPATH` +
+  rutas por defecto) y FALLA si no lo encuentra — nunca empaqueta contra los
+  stubs en silencio.
 - El protocolo y el cliente están verificados solo contra el worker falso.
 - Las escrituras (`--permitir-escritura`, `--permitir-crear`) deben usarse
   exclusivamente con un proyecto de prueba copiado.

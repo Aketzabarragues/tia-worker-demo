@@ -206,7 +206,7 @@ def test_cambiar_propiedad_requiere_transaccion(proc):
 def test_cambiar_propiedad_no_escribible_parametros_invalidos(proc):
     # Alineado con el worker REAL y con docs/PROTOCOLO.md: una propiedad
     # fuera de la whitelist {Name, Number} es parametros_invalidos, NO
-    # fallos silencioso (el fake divergía; ver auditoría).
+    # fallo silencioso (el fake divergía; ver auditoría).
     pedir(proc, peticion(1, p.CONECTAR, pid=4321))
     pedir(proc, peticion(2, p.TRANSACCION_INICIAR, texto="t"))
     respuesta = pedir(proc, peticion(3, p.CAMBIAR_PROPIEDAD, plc="PLC_1", bloque="FB1",

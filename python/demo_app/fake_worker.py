@@ -302,7 +302,7 @@ class FakeWorker:
             # Whitelist Name/Number (zc bloques.py:58): IGUAL que el worker
             # real (EscrituraOperaciones.TipoDePropiedadEscriturable): una
             # propiedad fuera de la whitelist es parametros_invalidos, NO
-            # fallos silencioso. El fallo silencioso simulable vive en
+            # fallo silencioso. El fallo silencioso simulable vive en
             # --simular-fallo-silencioso.
             raise ErrorFake(
                 p.PARAMETROS_INVALIDOS,
