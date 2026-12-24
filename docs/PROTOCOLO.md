@@ -56,7 +56,7 @@ Reglas:
 | `fallo_silencioso` | worker | `cambiar_propiedad`: el valor reído no cambió |
 | `resolvedor_no_disponible` | worker | modo `siemens`: API del paquete NuGet no determinable |
 | `api_no_verificada` | worker | ruta de API Openness no verificada contra las referencias |
-| `error_interno` | worker | excepción no esperada (detalle en stderr) |
+| `error_interno` | worker | excepción no esperada (detalle en stderr), incl. fallo de Openness al escribir (`SetAttribute`) o al iniciar la transacción, con rollback/liberación |
 | `timeout` | cliente | venció el tiempo máximo; worker mataado y relanzado |
 | `worker_muerto` | cliente | el worker murió (EOF inesperado o pipe roto) |
 | `respuesta_invalida` | cliente | línea de respuesta no parseable o id desincronizado |
@@ -81,7 +81,9 @@ Respuesta: `{"id": 2, "ok": true, "data": {"procesos": [{"pid": 4321, "proyecto"
 
 Petición: `{"id": 3, "op": "conectar", "args": {"pid": 4321}}`
 Respuesta: `{"id": 3, "ok": true, "data": {"pid": 4321, "proyecto": "C:\\...\\PruebaCopiado.ap21", "modo": "WithUserInterface"}}`
-Error: `pid_no_encontrado`.
+Error: `pid_no_encontrado`. El worker real libera el portal anterior antes de
+adjuntarse (revierte cualquier transacción viva y dispose del `TiaPortal`):
+no filtra sesiones Openness.
 
 ### 4. `proyecto_info` — sin args (requiere conexión)
 
@@ -98,42 +100,62 @@ Respuesta: `{"id": 5, "ok": true, "data": {"plcs": ["PLC_1", "PLC_2"]}}`
 
 Petición: `{"id": 6, "op": "listar_bloques", "args": {"plc": "PLC_1"}}`
 Respuesta: `{"id": 6, "ok": true, "data": {"bloques": [{"nombre": "OB1", "numero": 1, "lenguaje": "KOP"}, {"nombre": "FB1", "numero": 1, "lenguaje": "SCL"}]}}`
-Errores: `plc_no_encontrado`, `api_no_verificada` (ruta de enumeración no
-verificada contra las referencias, ver NO_VERIFICADO.md).
+Errores: `plc_no_encontrado`. Ruta real del worker: `PlcSoftware.BlockGroup`
+→ `Blocks` + recursión en `Groups` (verificada contra los stubs de referencia;
+solo se recorren los `Devices` del proyecto: los PLC bajo grupos de
+dispositivos pueden no aparecer, ver NO_VERIFICADO.md).
 
 ### 7. `listar_bibliotecas` — sin args (requiere conexión)
 
 Petición: `{"id": 7, "op": "listar_bibliotecas", "args": {}}`
-Respuesta: `{"id": 7, "ok": true, "data": {"bibliotecas": [{"nombre": "LibreriaGlobal", "version": "21"}]}}`
-El worker real puede responder `api_no_verificada` (ruta no citada en el informe).
+Respuesta: `{"id": 7, "ok": true, "data": {"bibliotecas": [{"nombre": "LibreriaGlobal", "tipo": "global"}, {"nombre": "PruebaCopiado", "tipo": "proyecto"}]}}`
+El worker real mezcla las globales (`TiaPortal.GlobalLibraries`, `tipo:
+"global"`) y la biblioteca del proyecto (`Project.ProjectLibrary`, `tipo:
+"proyecto"`; su nombre sale de `GetAttribute("Name")` porque el stub no
+declara `Name`: a confirmar en Windows).
 
 ### 8. `exportar_bloque` — args: `plc`, `bloque`, `carpeta`
 
 Petición: `{"id": 8, "op": "exportar_bloque", "args": {"plc": "PLC_1", "bloque": "FB1", "carpeta": "C:\\Temp\\exports"}}`
 Respuesta: `{"id": 8, "ok": true, "data": {"ruta": "C:\\Temp\\exports\\PLC_1_FB1.xml", "bytes": 210}}`
 El worker real crea la carpeta si falta y exporta con
-`PlcBlock.Export(FileInfo, ExportOptions.None)`. Errores: `plc_no_encontrado`,
-`bloque_no_encontrado`.
+`PlcBlock.Export(FileInfo, ExportOptions.None)`; `bytes` es el tamaño del
+fichero exportado. Errores: `plc_no_encontrado`, `bloque_no_encontrado`,
+`parametros_invalidos` (`carpeta` vacía o destino ya existente: NO
+sobrescribe en silencio). Es una operación de lectura/export que no muta el
+proyecto: NO exige `--permitir-escritura` (decisión tomada).
 
-### 9. `dormir` — args: `segundos` (número >= 0)
+### 9. `dormir` — args: `segundos` (número entre 0 y 3600)
 
 Petición: `{"id": 9, "op": "dormir", "args": {"segundos": 0.05}}`
 Respuesta: `{"id": 9, "ok": true, "data": {"durmio": 0.05}}`
-No toca TIA. Sirve para probar el tiempo máximo del cliente.
+No toca TIA. Sirve para probar el tiempo máximo del cliente. Fuera del
+rango 0..3600: error `parametros_invalidos` (el cast a `int` de milisegundos
+desbordaría con valores mayores).
 
 ### 10. `transaccion_iniciar` — args: `texto` (cadena) (requiere escritura + conexión)
 
 Petición: `{"id": 10, "op": "transaccion_iniciar", "args": {"texto": "cambio de prueba"}}`
 Respuesta: `{"id": 10, "ok": true, "data": {"texto": "cambio de prueba"}}`
-Errores: `escritura_no_permitida`, `transaccion_ya_activa`, `no_conectado`.
+Errores: `escritura_no_permitida`, `transaccion_ya_activa`, `no_conectado`,
+`error_interno` (si `ExclusiveAccess.Transaction` lanza, el acceso exclusivo
+se libera para no filtrar la sesión).
 
 ### 11. `cambiar_propiedad` — args: `plc`, `bloque`, `propiedad`, `valor` (requiere escritura + transacción activa)
 
 Petición: `{"id": 11, "op": "cambiar_propiedad", "args": {"plc": "PLC_1", "bloque": "FB1", "propiedad": "comentario", "valor": "v"}}`
 Respuesta: `{"id": 11, "ok": true, "data": {"plc": "PLC_1", "bloque": "FB1", "propiedad": "comentario", "valor_anterior": null, "valor": "v"}}`
-Fija la propiedad y la RELEE; si el valor no cambió responde error
-`fallo_silencioso`. Errores: `escritura_no_permitida`, `transaccion_no_activa`,
-`parametros_invalidos`.
+El worker real escribe con `IEngineeringObject.SetAttribute` y RELEE con
+`GetAttribute` (las propiedades CLR de `PlcBlock` son get-only): si el valor
+releído no cambió responde `fallo_silencioso`; si la escritura lanza, libera
+la transacción con rollback y responde `error_interno` con el mensaje real.
+`propiedad` debe ser un nombre de atributo REAL de Openness: los nombres
+válidos no están descubiertos (ver NO_VERIFICADO.md); el caso C11 usa
+`"comentario"`, **a confirmar en Windows**. El valor se tipa según lo que
+devuelve `GetAttribute` (string/bool/int/double); si no es convertible,
+`parametros_invalidos`. Errores: `escritura_no_permitida`,
+`transaccion_no_activa`, `parametros_invalidos`, `fallo_silencioso`,
+`error_interno`.
 
 ### 12. `transaccion_confirmar` — sin args (requiere escritura + transacción activa)
 
@@ -154,8 +176,10 @@ activa: error `transaccion_no_activa` (caso cubierto por C13).
 Petición: `{"id": 14, "op": "crear_proyecto", "args": {"carpeta": "C:\\Proyectos\\Pruebas", "nombre": "ProyectoContrato"}}`
 Respuesta: `{"id": 14, "ok": true, "data": {"nombre": "ProyectoContrato", "ruta": "C:\\Proyectos\\Pruebas\\ProyectoContrato"}}`
 Solo crea dentro de la carpeta indicada. Errores: `escritura_no_permitida`,
-`crear_proyecto_no_permitido`, `parametros_invalidos` (nombre con separadores
-o fuera de la carpeta).
+`crear_proyecto_no_permitido`, `parametros_invalidos` (nombre con
+separadores, fuera de la carpeta, o transacción activa: crear/abrir/cerrar
+proyectos dentro de una transacción está prohibido por las referencias,
+SKILL.md:236-239).
 
 ## Casos de contrato (C1..C14)
 
@@ -172,11 +196,11 @@ con un pid válido; "transaccion" = además `transaccion_iniciar`.
 | C4 | `proyecto_info` | `{}` | conectado | ok; claves `nombre`, `ruta` |
 | C5 | `listar_plcs` | `{}` | conectado | ok; clave `plcs` |
 | C6 | `listar_bloques` | `{"plc": "PLC_1"}` | conectado | ok; clave `bloques` |
-| C7 | `listar_bibliotecas` | `{}` | conectado | ok; clave `bibliotecas` |
+| C7 | `listar_bibliotecas` | `{}` | conectado | ok; clave `bibliotecas` (objetos con `nombre` y `tipo` global/proyecto) |
 | C8 | `exportar_bloque` | `{"plc": "PLC_1", "bloque": "FB1", "carpeta": <tmp>}` | conectado | ok; claves `ruta`, `bytes`; fichero existe |
 | C9 | `dormir` | `{"segundos": 0.05}` | — | ok; clave `durmio` |
 | C10 | `transaccion_iniciar` | `{"texto": "contrato"}` | conectado | ok; clave `texto` |
-| C11 | `cambiar_propiedad` | `{"plc": "PLC_1", "bloque": "FB1", "propiedad": "comentario", "valor": "v"}` | transaccion | ok; claves `plc`, `bloque`, `propiedad`, `valor_anterior`, `valor` |
+| C11 | `cambiar_propiedad` | `{"plc": "PLC_1", "bloque": "FB1", "propiedad": "comentario", "valor": "v"}` | transaccion | ok; claves `plc`, `bloque`, `propiedad`, `valor_anterior`, `valor` (nombre de atributo **a confirmar en Windows**) |
 | C12 | `transaccion_confirmar` | `{}` | transaccion | ok; claves `confirmada`, `texto` |
 | C13 | `transaccion_revertir` | `{}` | sin transacción | error `transaccion_no_activa` |
 | C14 | `crear_proyecto` | `{"carpeta": <tmp>, "nombre": "ProyectoContrato"}` | — | ok; claves `nombre`, `ruta`; carpeta creada |

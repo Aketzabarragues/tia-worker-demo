@@ -63,7 +63,12 @@ class FakeWorker:
              "modo": "WithUserInterface"},
             {"pid": 8765, "proyecto": None, "modo": "WithoutUserInterface"},
         ]
-        self.bibliotecas = [{"nombre": "LibreriaGlobal", "version": "21"}]
+        # Forma alineada con el worker C#: objetos {"nombre", "tipo"}
+        # (globales vía TiaPortal.GlobalLibraries + biblioteca del proyecto).
+        self.bibliotecas = [
+            {"nombre": "LibreriaGlobal", "tipo": "global"},
+            {"nombre": "PruebaCopiado", "tipo": "proyecto"},
+        ]
         self._handlers: dict[str, Callable[[dict[str, Any]], Any]] = {
             op: getattr(self, f"op_{op}") for op in p.TODAS_LAS_OPS
         }
@@ -174,6 +179,13 @@ class FakeWorker:
         bloque_dict = self._bloque(plc, bloque)
         os.makedirs(carpeta, exist_ok=True)
         ruta = os.path.join(carpeta, f"{plc}_{bloque}.xml")
+        if os.path.exists(ruta):
+            # Igual que el worker C#: no sobrescribir en silencio.
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                f"el destino ya existe: {ruta} (exportar_bloque no sobrescribe; "
+                "usa otra carpeta o borra el fichero)",
+            )
         contenido = (
             f"<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
             f"<BloqueSimulado plc={plc!r} nombre={bloque!r} "
@@ -185,8 +197,15 @@ class FakeWorker:
 
     def op_dormir(self, args: dict[str, Any]) -> dict[str, Any]:
         segundos = args["segundos"]
-        if not isinstance(segundos, (int, float)) or isinstance(segundos, bool) or segundos < 0:
-            raise ErrorFake(p.PARAMETROS_INVALIDOS, "'segundos' debe ser un número >= 0")
+        if (
+            not isinstance(segundos, (int, float))
+            or isinstance(segundos, bool)
+            or segundos < 0
+            or segundos > 3600
+        ):
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS, "'segundos' debe ser un número entre 0 y 3600"
+            )
         time.sleep(float(segundos))
         return {"durmio": segundos}
 
@@ -264,6 +283,14 @@ class FakeWorker:
                 p.CREAR_PROYECTO_NO_PERMITIDO,
                 "crear_proyecto_no_permitido: relanza el worker con --permitir-crear "
                 "y --permitir-escritura",
+            )
+        if self.transaccion is not None:
+            # Igual que el worker C#: prohibido dentro de transacción
+            # (SKILL.md:236-239, citado en 01_patrones_openness.md:138).
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                f"no se puede crear un proyecto con una transacción activa "
+                f"({self.transaccion['texto']!r}); confirma o revierte primero",
             )
         carpeta, nombre = args["carpeta"], args["nombre"]
         if not isinstance(carpeta, str) or not carpeta:

@@ -78,8 +78,10 @@ ESCRITURA_NO_PERMITIDA = "escritura_no_permitida"
 CREAR_PROYECTO_NO_PERMITIDO = "crear_proyecto_no_permitido"
 TRANSACCION_NO_ACTIVA = "transaccion_no_activa"
 TRANSACCION_YA_ACTIVA = "transaccion_ya_activa"
+TRANSACCION_NO_CONFIRMABLE = "transaccion_no_confirmable"
 FALLO_SILENCIOSO = "fallo_silencioso"
 NO_CONECTADO = "no_conectado"
+PROYECTO_NO_DISPONIBLE = "proyecto_no_disponible"
 PID_NO_ENCONTRADO = "pid_no_encontrado"
 PLC_NO_ENCONTRADO = "plc_no_encontrado"
 BLOQUE_NO_ENCONTRADO = "bloque_no_encontrado"
@@ -89,6 +91,29 @@ MENSAJE_INVALIDO = "mensaje_invalido"
 RESOLVEDOR_NO_DISPONIBLE = "resolvedor_no_disponible"
 API_NO_VERIFICADA = "api_no_verificada"
 ERROR_INTERNO = "error_interno"
+
+# Todos los tipos de error que puede devolver el WORKER: mismo conjunto que
+# worker/Protocolo.cs:TiposError. tests/test_protocolo.py compara ambos
+# leyendo el .cs: el contrato queda atado a las dos implementaciones.
+TIPOS_ERROR_WORKER = (
+    ESCRITURA_NO_PERMITIDA,
+    CREAR_PROYECTO_NO_PERMITIDO,
+    TRANSACCION_NO_ACTIVA,
+    TRANSACCION_YA_ACTIVA,
+    TRANSACCION_NO_CONFIRMABLE,
+    FALLO_SILENCIOSO,
+    NO_CONECTADO,
+    PROYECTO_NO_DISPONIBLE,
+    PID_NO_ENCONTRADO,
+    PLC_NO_ENCONTRADO,
+    BLOQUE_NO_ENCONTRADO,
+    PARAMETROS_INVALIDOS,
+    RESOLVEDOR_NO_DISPONIBLE,
+    API_NO_VERIFICADA,
+    MENSAJE_INVALIDO,
+    OPERACION_DESCONOCIDA,
+    ERROR_INTERNO,
+)
 
 # Tipos de error que genera el CLIENTE (no el worker).
 TIMEOUT = "timeout"

@@ -118,6 +118,18 @@ def test_exportar_bloque_escribe_fichero(proc, tmp_path):
     assert bloque_inexistente["error"]["tipo"] == p.BLOQUE_NO_ENCONTRADO
 
 
+def test_exportar_bloque_no_sobrescribe(proc, tmp_path):
+    pedir(proc, peticion(1, p.CONECTAR, pid=4321))
+    carpeta = str(tmp_path / "exports")
+    primera = pedir(proc, peticion(2, p.EXPORTAR_BLOQUE, plc="PLC_1", bloque="FB1",
+                                   carpeta=carpeta))
+    assert primera["ok"] is True
+    segunda = pedir(proc, peticion(3, p.EXPORTAR_BLOQUE, plc="PLC_1", bloque="FB1",
+                                   carpeta=carpeta))
+    assert segunda["ok"] is False
+    assert segunda["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+
+
 def test_dormir(proc):
     inicio = time.monotonic()
     respuesta = pedir(proc, peticion(1, p.DORMIR, segundos=0.3))
@@ -125,6 +137,8 @@ def test_dormir(proc):
     assert time.monotonic() - inicio >= 0.25
     negativo = pedir(proc, peticion(2, p.DORMIR, segundos=-1))
     assert negativo["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    demasiado = pedir(proc, peticion(3, p.DORMIR, segundos=3601))
+    assert demasiado["error"]["tipo"] == p.PARAMETROS_INVALIDOS
 
 
 def test_escrituras_prohibidas_sin_flag():
@@ -227,6 +241,18 @@ def test_crear_proyecto_proteccion_y_creacion(tmp_path):
                                              carpeta=str(tmp_path / "sub"),
                                              nombre=os.path.join(os.pardir, "fuera")))
         assert ruta_absoluta["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+
+
+def test_crear_proyecto_con_transaccion_activa_falla(tmp_path):
+    with lanzar("--permitir-escritura", "--permitir-crear") as proc:
+        pedir(proc, peticion(1, p.CONECTAR, pid=4321))
+        iniciar = pedir(proc, peticion(2, p.TRANSACCION_INICIAR, texto="viva"))
+        assert iniciar["ok"] is True
+        crear = pedir(proc, peticion(3, p.CREAR_PROYECTO, carpeta=str(tmp_path),
+                                     nombre="ProyectoConTransaccion"))
+        assert crear["ok"] is False
+        assert crear["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+        assert not (tmp_path / "ProyectoConTransaccion").exists()
 
 
 def test_linea_malformada_no_mata_el_worker(proc):

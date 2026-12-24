@@ -236,7 +236,9 @@ namespace TiaWorker.Operaciones
             Directory.CreateDirectory(carpeta);
             // Export(FileInfo, ExportOptions.None): Blocks.cs:76; uso BlockExporter.cs:113
             objetivo.Export(new FileInfo(xmlPath), ExportOptions.None);
-            return new Dictionary<string, object> { ["ruta"] = xmlPath };
+            // El contrato (PROTOCOLO.md, caso C8) exige el tamaño del fichero.
+            long bytes = new FileInfo(xmlPath).Length;
+            return new Dictionary<string, object> { ["ruta"] = xmlPath, ["bytes"] = bytes };
         }
 
         public object Dormir(Peticion peticion)

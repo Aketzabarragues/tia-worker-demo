@@ -1,10 +1,28 @@
 """Tests del protocolo: serialización, parseo y validación tipada."""
 
 import json
+import re
+from pathlib import Path
 
 import pytest
 
 from demo_app import protocolo as p
+
+RUTA_PROTOCOLO_CS = Path(__file__).resolve().parents[2] / "worker" / "Protocolo.cs"
+
+
+def test_tipos_error_coinciden_con_el_worker_csharp():
+    """Python y C# definen el MISMO conjunto de tipos de error.
+
+    El test LEE worker/Protocolo.cs y extrae las constantes de TiposError
+    (no están hardcodeadas aquí): si alguien añade un tipo en un solo lado,
+    el contrato se rompe en este test.
+    """
+    texto = RUTA_PROTOCOLO_CS.read_text(encoding="utf-8")
+    clase = texto.split("class TiposError", 1)[1]
+    tipos_cs = set(re.findall(r'public const string \w+ = "([^"]+)";', clase))
+    assert tipos_cs, "no se encontraron constantes en TiposError del C#"
+    assert tipos_cs == set(p.TIPOS_ERROR_WORKER)
 
 
 def test_version_es_cadena():
