@@ -81,6 +81,30 @@ desarrollo (Linux, sin TIA Portal). Motivos literales donde aplique.
   patrón de referencia, que usa System.Text.Json (informe
   `01_patrones_openness.md:313`). Opciones de serialización equivalentes
   (camelCase + ignorar nulos), ver `worker/Protocolo.cs`.
+- **La comprobación de versión del AssemblyResolve DEGRADA en vez de tirar**:
+  el literal citado (SKILL.md:81-82) lanza
+  `FileNotFoundException("TIA Portal Openness version does not match", filePath)`
+  cuando el `FullName` cargado no coincide con el solicitado. En este demo
+  eso MATABA el proceso antes de poder responder: `Main` no tenía try/catch y
+  el cliente veía `worker_muerto` sin explicación. `Resolucion.OnAssemblyResolve`
+  ahora registra la discrepancia en stderr (versión esperada vs encontrada),
+  fija `ErrorDeConfiguracion` con `resolvedor_no_disponible` y devuelve el
+  ensamblado igualmente: las operaciones que llaman a `ExigirResolvedor`
+  responden el error tipado y `ping` sigue funcionando. Además
+  `Program.Main` envuelve `EjecutarBucle` en try/catch: cualquier fallo
+  fatal sale por stderr con código de salida ≠ 0 y SIN escribir JSON en
+  stdout (el protocolo no se rompe). Por qué: un worker que muere antes de
+  responder es indistinguable de un crash para el cliente; un error tipado
+  con motivo en stderr es diagnosticable.
+- **Ruta de instalación sin registro: fallback en vez de excepción**:
+  SKILL.md:109 (`GetOpennessInstallPath`) lanza
+  `FileNotFoundException("TIA Portal V21 installation not found in registry.")`
+  si el registro no trae `INSTALLPATH`. `Resolucion.DescubrirRutaInstalacion`
+  (Resolucion.cs:90-110) DESVÍA: avisa por stderr y cae a la ruta por
+  defecto (`C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\
+  net48`) en vez de morir, para tolerar instalaciones no estándar; si la
+  ruta tampoco contiene las DLLs, `ping` lo refleja en `tia_detectada=false`
+  y el resto de operaciones falla tipadas.
 - **Binding redirects**: el csproj estilo SDK auto-genera
   `TiaWorker.exe.config`; el build de Linux solo genera un redirect para
   `System.Runtime.CompilerServices.Unsafe` (dependencia transitiva de

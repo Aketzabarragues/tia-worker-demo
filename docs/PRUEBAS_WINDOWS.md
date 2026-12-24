@@ -219,10 +219,15 @@ Get-ChildItem dist\demo -Recurse -Filter "Siemens*"
   una escritura.
 - Comando: TUI con opciones 1/3/6, o peticiones directas por stdin.
 - Resultado esperado: errores JSON legibles: `pid_no_encontrado` (TIA
-  cerrado), error claro de versión (anotar el mensaje literal de Openness,
-  p. ej. "Openness version does not match" o excepción de formato), y
-  `escritura_no_permitida` sin flag. Ningún crash del worker ni hang del
-  cliente.
+  cerrado), `escritura_no_permitida` sin flag, y error claro si el proyecto
+  es de otra versión de TIA (anotar el mensaje literal de Openness o la
+  excepción recuperable). OJO: si la DLL de Openness cargada por el
+  resolvedor propio no coincide de versión con la esperada, el worker YA NO
+  muere: registra la discrepancia en stderr y las operaciones Openness
+  responden `resolvedor_no_disponible` (degradación documentada en
+  NO_VERIFICADO.md; antes se lanzaba el literal "TIA Portal Openness version
+  does not match" de SKILL.md:81-82 y el proceso moría sin responder).
+  Ningún crash del worker ni hang del cliente.
 - Apuntar en RESULTADOS.md: tabla "Errores".
 
 ## Casos de contrato

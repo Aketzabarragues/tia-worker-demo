@@ -4,7 +4,9 @@
 //   AssemblyResolve registrado ANTES de referenciar tipos de Openness
 //   (SKILL.md:44-49), filtro por prefijo "Siemens.Engineering."
 //   (SKILL.md:75-77 / AssemblyResolver.cs:82), Assembly.LoadFrom
-//   (SKILL.md:79) y comprobación de versión (SKILL.md:80-82).
+//   (SKILL.md:79) y comprobación de versión (SKILL.md:81-82; DESVÍA: la
+//   discrepancia DEGRADA con stderr + resolvedor_no_disponible en vez de
+//   lanzar FileNotFoundException y matar el proceso; ver OnAssemblyResolve).
 //   Ruta de instalación desde el registro HKLM\SOFTWARE\Siemens\Automation\
 //   InstalledApps\Totally Integrated Automation Portal V21, valor INSTALLPATH
 //   (SKILL.md:95-97) -> Path.Combine(installPath, @"PublicAPI\V21\net48")
@@ -125,9 +127,25 @@ namespace TiaWorker
             Assembly cargado = Assembly.LoadFrom(filePath); // SKILL.md:79
             if (solicitado.FullName != cargado.GetName().FullName)
             {
-                // SKILL.md:80-82
-                throw new FileNotFoundException(
-                    "TIA Portal Openness version does not match", filePath);
+                // DESVÍA del literal citado (SKILL.md:81-82 lanza
+                // FileNotFoundException "TIA Portal Openness version does not
+                // match"): en este demo esa excepción mataba el proceso antes
+                // de poder responder y el cliente veía worker_muerto sin
+                // explicación. En vez de tirar, se DEGRADA: la discrepancia se
+                // registra en stderr (esperada vs encontrada), se fija
+                // ErrorDeConfiguracion con resolvedor_no_disponible y el
+                // ensamblado se devuelve igualmente. Las operaciones que
+                // llaman a ExigirResolvedor responden el error tipado y ping
+                // sigue funcionando. Ver docs/NO_VERIFICADO.md.
+                Console.Error.WriteLine("TIA worker: versión de Openness que NO coincide " +
+                    "(esperada: " + solicitado.FullName + "; encontrada: " +
+                    cargado.GetName().FullName + " en " + filePath + "); se continúa con " +
+                    "degradación: las operaciones Openness responderán " +
+                    "resolvedor_no_disponible");
+                ErrorDeConfiguracion =
+                    "resolvedor_no_disponible: la versión de " + solicitado.Name +
+                    " cargada desde " + filePath + " no coincide con la esperada (" +
+                    cargado.GetName().FullName + " != " + solicitado.FullName + ")";
             }
             return cargado;
         }

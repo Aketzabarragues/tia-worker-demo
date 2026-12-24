@@ -46,7 +46,21 @@ namespace TiaWorker
             // ningún JIT resuelva tipos Openness (SKILL.md:44-49). Main no
             // referencia NINGÚN tipo Openness ni tipo que los transporte.
             Resolucion.Registrar(Resolucion.ObtenerModoDesdeArgs(args));
-            return EjecutarBucle(args);
+            try
+            {
+                return EjecutarBucle(args);
+            }
+            catch (Exception exc)
+            {
+                // Un fallo fatal NO debe morir en silencio ni romper el
+                // protocolo: el motivo va a stderr (stdout queda reservado a
+                // las respuestas JSON) y el código de salida es ≠ 0. Antes,
+                // una excepción aquí (p. ej. la comprobación de versión del
+                // resolvedor) mataba el proceso sin responder a ping y el
+                // cliente veía worker_muerto sin explicación.
+                Console.Error.WriteLine("TIA worker: fallo fatal al arrancar el bucle: " + exc);
+                return 2;
+            }
         }
 
         // NoInlining: impide que el JIT de Main copie este cuerpo (con sus
