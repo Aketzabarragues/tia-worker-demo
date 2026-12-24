@@ -149,7 +149,8 @@ class FakeWorker:
         self._exigir_conectado()
         proceso = next(pr for pr in self.portales if pr["pid"] == self.conectado_pid)
         ruta = proceso["proyecto"]
-        nombre = os.path.splitext(os.path.basename(ruta))[0] if ruta else None
+        # La ruta simulada es Windows; en Linux basename no parte backslashes.
+        nombre = os.path.splitext(ruta.replace("\\", "/").rsplit("/", 1)[-1])[0] if ruta else None
         return {"nombre": nombre, "ruta": ruta}
 
     def op_listar_plcs(self, _args: dict[str, Any]) -> dict[str, Any]:

@@ -32,11 +32,13 @@ class Cliente:
         timeout_default: float = 30.0,
         timeouts_por_op: dict[str, float] | None = None,
         stderr: Any = None,
+        cwd: str | None = None,
     ) -> None:
         self._comando = [str(c) for c in comando]
         self._timeout_default = float(timeout_default)
         self._timeouts_por_op = {k: float(v) for k, v in (timeouts_por_op or {}).items()}
         self._stderr = stderr  # None = hereda el stderr del proceso padre
+        self._cwd = cwd
         self._lock = threading.RLock()
         self._proc: subprocess.Popen[str] | None = None
         self._cola: queue.Queue[Any] = queue.Queue()
@@ -89,7 +91,10 @@ class Cliente:
     # --- interna ---
 
     def _arrancar(self) -> None:
-        self._cola = queue.Queue()
+        # Cada arranche tiene su propia cola: el reader thread viejo solo
+        # puede escribir en la suya (nunca en la del worker relanzado).
+        cola: queue.Queue[Any] = queue.Queue()
+        self._cola = cola
         self._proc = subprocess.Popen(
             self._comando,
             stdin=subprocess.PIPE,
@@ -98,19 +103,22 @@ class Cliente:
             text=True,
             encoding="utf-8",
             bufsize=1,
+            cwd=self._cwd,
         )
-        lector = threading.Thread(target=self._bucle_lectura, args=(self._proc,), daemon=True)
+        lector = threading.Thread(
+            target=self._bucle_lectura, args=(self._proc, cola), daemon=True
+        )
         lector.start()
 
-    def _bucle_lectura(self, proc: subprocess.Popen[str]) -> None:
-        """Lee líneas del stdout del worker hasta EOF; avisa por la cola."""
+    def _bucle_lectura(self, proc: subprocess.Popen[str], cola: queue.Queue[Any]) -> None:
+        """Lee líneas del stdout del worker hasta EOF; avisa por su cola."""
         assert proc.stdout is not None
         while True:
             linea = proc.stdout.readline()
             if linea == "":
-                self._cola.put(_EOF)
+                cola.put(_EOF)
                 return
-            self._cola.put(linea)
+            cola.put(linea)
 
     def _matar(self) -> None:
         proc = self._proc
