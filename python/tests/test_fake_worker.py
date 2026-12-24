@@ -108,11 +108,15 @@ def test_listar_atributos(proc):
     pedir(proc, peticion(2, p.CONECTAR, pid=4321))
     respuesta = pedir(proc, peticion(3, p.LISTAR_ATRIBUTOS, plc="PLC_1", bloque="FB1"))
     accesos = {a["nombre"]: a["acceso"] for a in respuesta["data"]["atributos"]}
-    # Las claves del bloque simulado son los atributos; "nombre" y "numero"
-    # mapean a los escribibles Name/Number (lectura_y_escritura) y el resto
-    # solo_lectura (fake_worker._CLAVES_ESCRITIBLES).
-    assert accesos == {"nombre": "lectura_y_escritura",
-                       "numero": "lectura_y_escritura", "lenguaje": "solo_lectura"}
+    # Nombres de atributo estilo Openness (no claves internas del bloque):
+    # Name/Number son los escribibles de la whitelist zc (lectura_y_escritura)
+    # y Title/Comment/Author/Version solo_lectura.
+    assert accesos == {"Name": "lectura_y_escritura",
+                       "Number": "lectura_y_escritura",
+                       "Title": "solo_lectura",
+                       "Comment": "solo_lectura",
+                       "Author": "solo_lectura",
+                       "Version": "solo_lectura"}
     inexistente = pedir(proc, peticion(4, p.LISTAR_ATRIBUTOS, plc="PLC_1", bloque="FB9"))
     assert inexistente["error"]["tipo"] == p.BLOQUE_NO_ENCONTRADO
 
@@ -199,13 +203,33 @@ def test_cambiar_propiedad_requiere_transaccion(proc):
     assert respuesta["error"]["tipo"] == p.TRANSACCION_NO_ACTIVA
 
 
-def test_cambiar_propiedad_no_escribible_fallo_silencioso(proc):
+def test_cambiar_propiedad_no_escribible_parametros_invalidos(proc):
+    # Alineado con el worker REAL y con docs/PROTOCOLO.md: una propiedad
+    # fuera de la whitelist {Name, Number} es parametros_invalidos, NO
+    # fallos silencioso (el fake divergía; ver auditoría).
     pedir(proc, peticion(1, p.CONECTAR, pid=4321))
     pedir(proc, peticion(2, p.TRANSACCION_INICIAR, texto="t"))
     respuesta = pedir(proc, peticion(3, p.CAMBIAR_PROPIEDAD, plc="PLC_1", bloque="FB1",
                                      propiedad="Title", valor="x"))
     assert respuesta["ok"] is False
-    assert respuesta["error"]["tipo"] == p.FALLO_SILENCIOSO
+    assert respuesta["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+
+
+def test_cambiar_propiedad_simular_fallo_silencioso():
+    # Con --simular-fallo-silencioso el atributo ES escribible pero la
+    # escritura NO se aplica: el releer detecta el fallo silencioso, igual
+    # que en un TIA real que acepta SetAttribute y no cambia el valor.
+    with lanzar("--permitir-escritura", "--simular-fallo-silencioso") as proc:
+        pedir(proc, peticion(1, p.CONECTAR, pid=4321))
+        pedir(proc, peticion(2, p.TRANSACCION_INICIAR, texto="t"))
+        respuesta = pedir(proc, peticion(3, p.CAMBIAR_PROPIEDAD, plc="PLC_1", bloque="FB1",
+                                         propiedad="Name", valor="hola"))
+        assert respuesta["ok"] is False
+        assert respuesta["error"]["tipo"] == p.FALLO_SILENCIOSO
+        # El valor anterior sigue intacto: la escritura no se aplicó.
+        bloques = pedir(proc, peticion(4, p.LISTAR_BLOQUES, plc="PLC_1"))["data"]["bloques"]
+        fb1 = next(b for b in bloques if b["nombre"] == "FB1")
+        assert fb1["nombre"] == "FB1"
 
 
 def test_cambiar_propiedad_valida_tipos(proc):

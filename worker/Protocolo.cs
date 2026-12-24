@@ -5,9 +5,14 @@
 // (WorkerJson.cs:19-38):
 //   - PropertyNamingPolicy = CamelCase → CamelCasePropertyNamesContractResolver:
 //     los miembros .NET se serializan en camelCase (id, ok, data, error, tipo,
-//     mensaje). Las CLAVES de diccionario NO se renombran (el contract
-//     resolver solo afecta a miembros), así que "listar_plcs",
-//     "valor_anterior", etc. se conservan tal cual.
+//     mensaje). OJO: las CLAVES de diccionario SÍ se procesan (el resolver
+//     camelCase también las claves; verificado empíricamente con Newtonsoft
+//     13.0.3: una clave "Valor_Anterior" saldría como "valor_Anterior").
+//     Todas las claves del protocolo están ya en minúsculas sin mayúsculas
+//     internas ("valor_anterior", "ruta_instalacion_tia", ...; verificadas en
+//     worker/ y en demo_app/fake_worker.py) y así deben quedar: una clave
+//     nueva con mayúsculas se renombra en silencio y rompería la paridad con
+//     el cliente Python.
 //   - DefaultIgnoreCondition = WhenWritingNull → NullValueHandling.Ignore.
 //   - PropertyNameCaseInsensitive = true → la deserialización de Newtonsoft
 //     ya es case-insensitive por defecto.

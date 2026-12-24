@@ -5,6 +5,7 @@ tocar TIA Portal. Pensado para probar el cliente y la TUI en Linux.
 
 Uso: python3 -m demo_app.fake_worker [--journal RUTA] [--permitir-escritura]
         [--permitir-crear] [--morir-despues] [--linea-invalida]
+        [--simular-fallo-silencioso]
 """
 
 from __future__ import annotations
@@ -44,16 +45,16 @@ _PLCS_INICIALES: list[dict[str, Any]] = [
 
 # Propiedades que el simulador deja escribir: whitelist verificada en zc
 # (PROPIEDADES_EDITABLES = {"Name", "Number"}, backend/zc_suite/tia_ops/
-# bloques.py:58). El resto simula solo-lectura y provoca "fallo_silencioso".
+# bloques.py:58). IGUAL que el worker real: cualquier otra propiedad
+# responde "parametros_invalidos" (EscrituraOperaciones.TipoDePropiedadEscriturable).
+# El fallo silencioso se simula con --simular-fallo-silencioso (la escritura
+# se acepta pero NO se aplica; el releer lo detecta, como en TIA real).
 PROPIEDADES_ESCRITIBLES = {"Name", "Number"}
 
 # Mapa de atributos Openness reales a las claves del bloque simulado: el
 # worker falso guarda los bloques con claves de protocolo (nombre/numero) y
 # traduce Name/Number a ellas.
 _ATRIBUTOS_A_CLAVES = {"Name": "nombre", "Number": "numero"}
-
-# Claves del bloque que corresponden a atributos escribibles.
-_CLAVES_ESCRITIBLES = frozenset(_ATRIBUTOS_A_CLAVES.values())
 
 
 class ErrorFake(Exception):
@@ -72,6 +73,7 @@ class FakeWorker:
         self.permitir_crear: bool = args.permitir_crear
         self.linea_invalida: bool = args.linea_invalida
         self.morir_despues: bool = args.morir_despues
+        self.simular_fallo_silencioso: bool = args.simular_fallo_silencioso
         self.conectado_pid: int | None = None
         self.transaccion: dict[str, Any] | None = None
         self.bloques = copy.deepcopy(_BLOQUES_INICIALES)
@@ -190,17 +192,20 @@ class FakeWorker:
         bloque = args["bloque"]
         if not isinstance(plc, str) or not isinstance(bloque, str):
             raise ErrorFake(p.PARAMETROS_INVALIDOS, "'plc' y 'bloque' deben ser cadenas")
-        bloque_dict = self._bloque(plc, bloque)
-        # Atributos simulados: las claves del bloque son los atributos; las
-        # que mapean a un atributo escribible (Name/Number) son
-        # lectura_y_escritura y el resto solo_lectura (mismo mapeo conceptual
-        # que el worker C# real, que las obtiene de GetAttributeInfos;
-        # Core.cs:91).
+        self._bloque(plc, bloque)
+        # Nombres de atributo ESTILO OPENNESS (los reales los da
+        # GetAttributeInfos; Core.cs:91), no las claves internas del bloque:
+        # Name/Number son los escribibles de la whitelist zc
+        # (bloques.py:58, lectura_y_escritura); Title/Comment/Author/Version
+        # son la ruta offline del simulador SD (simatic/sd/propiedades.py:46)
+        # y se simulan solo_lectura.
         return {"atributos": [
-            {"nombre": clave,
-             "acceso": ("lectura_y_escritura" if clave in _CLAVES_ESCRITIBLES
-                        else "solo_lectura")}
-            for clave in sorted(bloque_dict)
+            {"nombre": "Name", "acceso": "lectura_y_escritura"},
+            {"nombre": "Number", "acceso": "lectura_y_escritura"},
+            {"nombre": "Title", "acceso": "solo_lectura"},
+            {"nombre": "Comment", "acceso": "solo_lectura"},
+            {"nombre": "Author", "acceso": "solo_lectura"},
+            {"nombre": "Version", "acceso": "solo_lectura"},
         ]}
 
     def op_listar_bibliotecas(self, _args: dict[str, Any]) -> dict[str, Any]:
@@ -294,14 +299,15 @@ class FakeWorker:
         if not isinstance(propiedad, str) or not propiedad:
             raise ErrorFake(p.PARAMETROS_INVALIDOS, "'propiedad' debe ser una cadena no vacía")
         if propiedad not in PROPIEDADES_ESCRITIBLES:
-            # Whitelist Name/Number (zc bloques.py:58): cualquier otra
-            # propiedad se simula como solo-lectura; el worker real detecta
-            # el fallo por releer (o SetAttribute lanza).
-            self._log(f"propiedad {propiedad!r} no escribible en el simulador")
+            # Whitelist Name/Number (zc bloques.py:58): IGUAL que el worker
+            # real (EscrituraOperaciones.TipoDePropiedadEscriturable): una
+            # propiedad fuera de la whitelist es parametros_invalidos, NO
+            # fallos silencioso. El fallo silencioso simulable vive en
+            # --simular-fallo-silencioso.
             raise ErrorFake(
-                p.FALLO_SILENCIOSO,
-                f"la propiedad {propiedad!r} de {plc!r}/{nombre!r} no cambió "
-                "(no es una propiedad escribible simulada)")
+                p.PARAMETROS_INVALIDOS,
+                f"la propiedad {propiedad!r} no es escribible; las propiedades "
+                "escribibles de un bloque son Name (cadena) y Number (entero)")
         # Validación ANTES de tocar el bloque simulado (misma lección que zc:
         # con un valor inválido no se toca TIA en absoluto).
         if propiedad == "Name":
@@ -318,7 +324,12 @@ class FakeWorker:
         bloque = self._bloque(plc, nombre)
         clave = _ATRIBUTOS_A_CLAVES[propiedad]
         anterior = bloque.get(clave)
-        bloque[clave] = valor
+        if not self.simular_fallo_silencioso:
+            bloque[clave] = valor
+        # Releer y comparar: igual que el worker real (SetAttribute +
+        # GetAttribute). Con --simular-fallo-silencioso la escritura se
+        # acepta pero NO se aplica: el releer detecta el fallo silencioso,
+        # como en un TIA que acepta la escritura y no cambia el valor.
         releido = bloque.get(clave)
         if releido != valor:
             raise ErrorFake(
@@ -405,6 +416,9 @@ def _parsear_args(argv: list[str] | None) -> argparse.Namespace:
                         help="el proceso muere al recibir la primera petición")
     parser.add_argument("--linea-invalida", action="store_true",
                         help="la primera respuesta es una línea JSON mal formada")
+    parser.add_argument("--simular-fallo-silencioso", action="store_true",
+                        help="cambiar_propiedad acepta la escritura pero no la aplica "
+                             "(el releer detecta fallo_silencioso, como en TIA real)")
     return parser.parse_args(argv)
 
 
