@@ -1,0 +1,55 @@
+# tia-worker-demo
+
+Demo desechable (experimento, NO producto): una app Python con TUI simple que
+delega todo lo de TIA Portal en un worker C# (.NET Framework 4.8, Openness V21)
+que se comunica por stdin/stdout con una línea JSON por mensaje.
+
+> **AVISO: las operaciones de ESCRITURA son solo para un PROYECTO DE PRUEBA
+> COPIADO.** Nunca ejecutes escrituras contra un proyecto de producción.
+
+## Estructura
+
+- `python/` — cliente, protocolo, worker falso y TUI (solo biblioteca estándar).
+- `worker/` — worker C# de Openness V21 (no compilable en esta máquina Linux).
+- `docs/` — protocolo, checklist de pruebas en Windows, resultados y lo no verificado.
+- `scripts/` — empaquetado Windows y prueba de coexistencia con `siemens_tia_scripting`.
+
+## Cómo se ejecuta
+
+### Con el worker falso (Linux, sin TIA Portal)
+
+```sh
+cd python
+python3 -m demo_app.tui --fake
+```
+
+El worker falso simula portales, PLCs, bloques, transacciones y escrituras con
+el mismo protocolo y transporte (proceso con stdin/stdout) que el worker real.
+
+### Con el worker real (solo Windows con TIA Portal V21)
+
+```sh
+cd python
+python3 -m demo_app.tui --worker "C:\ruta\a\TiaWorker.exe" --resolver=propio
+```
+
+El worker real requiere Windows + TIA Portal V21 + `Siemens.Engineering`.
+Esta máquina es Linux: nada de eso existe aquí. Ver
+[`docs/NO_VERIFICADO.md`](docs/NO_VERIFICADO.md) para la lista honesta de lo
+no verificado.
+
+## Pruebas y lint
+
+```sh
+cd python
+python3 -m pytest -q
+ruff check .
+```
+
+## Límites
+
+- El worker C# no se ha compilado ni ejecutado aquí (sin `dotnet`, sin Windows,
+  sin TIA Portal): ver `docs/NO_VERIFICADO.md`.
+- El protocolo y el cliente están verificados solo contra el worker falso.
+- Las escrituras (`--permitir-escritura`, `--permitir-crear`) deben usarse
+  exclusivamente con un proyecto de prueba copiado.

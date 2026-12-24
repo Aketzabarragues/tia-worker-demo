@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.venv/
+
+# Empaquetado / build
+dist/
+build/
+*.exe
+*.dll
+
+# Worker C# (salidas de build en Windows)
+worker/bin/
+worker/obj/
