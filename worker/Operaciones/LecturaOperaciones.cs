@@ -174,6 +174,56 @@ namespace TiaWorker.Operaciones
             return new Dictionary<string, object> { ["bloques"] = lista };
         }
 
+        public object ListarAtributos(Peticion peticion)
+        {
+            ExigirResolvedor();
+            string plc = peticion.TextoRequerido("plc");
+            string bloque = peticion.TextoRequerido("bloque");
+            PlcSoftware software = PlcRequerido(plc);
+            PlcBlock objetivo = BuscarBloque(software, bloque);
+            if (objetivo == null)
+            {
+                throw new ErrorWorkerExcepcion(TiposError.BloqueNoEncontrado,
+                    "no existe el bloque '" + bloque + "' en " + plc);
+            }
+            // GetAttributeInfos(): IEngineeringObject (Core.cs:91) →
+            // IList<EngineeringAttributeInfo>; Name (Core.cs:30) y AccessMode
+            // (Core.cs:31). PlcBlock implementa IEngineeringObject en el stub
+            // (Blocks.cs:62), pero se comprueba por si el ensamblado real cambia.
+            if (!(objetivo is IEngineeringObject ingenieria))
+            {
+                throw new ErrorWorkerExcepcion(TiposError.ApiNoVerificada,
+                    "el bloque " + plc + "/" + bloque + " no expone IEngineeringObject; " +
+                    "no se pueden enumerar atributos");
+            }
+            var atributos = new List<object>();
+            foreach (EngineeringAttributeInfo info in ingenieria.GetAttributeInfos()) // Core.cs:91
+            {
+                atributos.Add(new Dictionary<string, object>
+                {
+                    ["nombre"] = info.Name, // Core.cs:30
+                    ["acceso"] = DescribirAcceso(info.AccessMode), // Core.cs:31
+                });
+            }
+            return new Dictionary<string, object> { ["atributos"] = atributos };
+        }
+
+        // Mapeo PROPIO del demo (no es API Openness) del enum del stub
+        // EngineeringAttributeAccessMode (Core.cs:22-27: None=0, Read=1,
+        // Write=2, ReadWrite=3) a strings del protocolo. Un valor fuera de
+        // esos cuatro se informa como número.
+        private static object DescribirAcceso(EngineeringAttributeAccessMode modo)
+        {
+            switch (modo)
+            {
+                case EngineeringAttributeAccessMode.None: return "ninguno";
+                case EngineeringAttributeAccessMode.Read: return "solo_lectura";
+                case EngineeringAttributeAccessMode.Write: return "solo_escritura";
+                case EngineeringAttributeAccessMode.ReadWrite: return "lectura_y_escritura";
+                default: return (int)modo;
+            }
+        }
+
         public object ListarBibliotecas()
         {
             ExigirResolvedor();

@@ -1,6 +1,6 @@
 """Contrato: el worker falso acepta los mismos mensajes que define el protocolo.
 
-Casos numerados C1..C14, uno por operación; los mismos números aparecen en
+Casos numerados C1..C15, uno por operación; los mismos números aparecen en
 docs/PROTOCOLO.md y se reutilizarán en las pruebas manuales de Windows.
 """
 
@@ -41,13 +41,15 @@ CASOS_DE_CONTRATO: list[tuple] = [
     ("C13", p.TRANSACCION_REVERTIR, {}, None, ("error", p.TRANSACCION_NO_ACTIVA)),
     ("C14", p.CREAR_PROYECTO, {"carpeta": None, "nombre": "ProyectoContrato"},
      None, ("ok", {"nombre", "ruta"})),
+    ("C15", p.LISTAR_ATRIBUTOS, {"plc": "PLC_1", "bloque": "FB1"}, "conectado",
+     ("ok", {"atributos"})),
 ]
 
 
 def test_el_contrato_cubre_todas_las_ops():
     ops_del_contrato = {caso[1] for caso in CASOS_DE_CONTRATO}
     assert ops_del_contrato == set(p.TODAS_LAS_OPS)
-    assert len(CASOS_DE_CONTRATO) == 14
+    assert len(CASOS_DE_CONTRATO) == 15
 
 
 @pytest.mark.parametrize("numero,op,args,pre,esperado", CASOS_DE_CONTRATO,
@@ -86,3 +88,8 @@ def test_caso_de_contrato(numero, op, args, pre, esperado, tmp_path):
             assert respuesta.data["plcs"], "listar_plcs devolvió cero PLCs"
             assert all({"nombre", "grupo", "ruta"} <= set(plc)
                        for plc in respuesta.data["plcs"])
+
+        if op == p.LISTAR_ATRIBUTOS:
+            assert respuesta.data["atributos"], "listar_atributos devolvió cero atributos"
+            assert all({"nombre", "acceso"} <= set(atributo)
+                       for atributo in respuesta.data["atributos"])

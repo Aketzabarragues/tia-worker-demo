@@ -174,6 +174,7 @@ namespace TiaWorker
                 case Protocolo.ProyectoInfo: return lecturas.ProyectoInfo();
                 case Protocolo.ListarPlcs: return lecturas.ListarPlcs();
                 case Protocolo.ListarBloques: return lecturas.ListarBloques(peticion);
+                case Protocolo.ListarAtributos: return lecturas.ListarAtributos(peticion);
                 case Protocolo.ListarBibliotecas: return lecturas.ListarBibliotecas();
                 case Protocolo.ExportarBloque: return lecturas.ExportarBloque(peticion);
                 case Protocolo.Dormir: return lecturas.Dormir(peticion);

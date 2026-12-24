@@ -30,11 +30,12 @@ MENU = """
  2. Ver estado (ping + portales + proyecto)
  3. Listar PLC
  4. Listar bloques
- 5. Exportar bloque
- 6. Aplicar cambio de propiedad con transacción (escribir)
- 7. Prueba de tiempo máximo (dormir más que el límite)
- 8. Reiniciar worker
- 9. Salir
+ 5. Listar atributos de un bloque
+ 6. Exportar bloque
+ 7. Aplicar cambio de propiedad con transacción (escribir)
+ 8. Prueba de tiempo máximo (dormir más que el límite)
+ 9. Reiniciar worker
+ 10. Salir
 """
 
 
@@ -127,6 +128,12 @@ def accion_listar_bloques(cliente: Cliente) -> None:
     enviar_y_mostrar(cliente, p.LISTAR_BLOQUES, {"plc": plc})
 
 
+def accion_listar_atributos(cliente: Cliente) -> None:
+    plc = pedir("Plc", "PLC_1")
+    bloque = pedir("Bloque", "FB1")
+    enviar_y_mostrar(cliente, p.LISTAR_ATRIBUTOS, {"plc": plc, "bloque": bloque})
+
+
 def accion_exportar_bloque(cliente: Cliente) -> None:
     plc = pedir("Plc", "PLC_1")
     bloque = pedir("Bloque", "FB1")
@@ -216,14 +223,16 @@ def main(argv: list[str] | None = None) -> int:
                 elif opcion == "4":
                     accion_listar_bloques(cliente)
                 elif opcion == "5":
-                    accion_exportar_bloque(cliente)
+                    accion_listar_atributos(cliente)
                 elif opcion == "6":
-                    accion_transaccion(cliente)
+                    accion_exportar_bloque(cliente)
                 elif opcion == "7":
-                    accion_timeout(cliente, args.timeout)
+                    accion_transaccion(cliente)
                 elif opcion == "8":
-                    accion_reiniciar(cliente)
+                    accion_timeout(cliente, args.timeout)
                 elif opcion == "9":
+                    accion_reiniciar(cliente)
+                elif opcion == "10":
                     break
                 else:
                     print("Opción no reconocida.")

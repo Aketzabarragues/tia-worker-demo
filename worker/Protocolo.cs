@@ -32,6 +32,7 @@ namespace TiaWorker
         public const string ProyectoInfo = "proyecto_info";
         public const string ListarPlcs = "listar_plcs";
         public const string ListarBloques = "listar_bloques";
+        public const string ListarAtributos = "listar_atributos";
         public const string ListarBibliotecas = "listar_bibliotecas";
         public const string ExportarBloque = "exportar_bloque";
         public const string Dormir = "dormir";

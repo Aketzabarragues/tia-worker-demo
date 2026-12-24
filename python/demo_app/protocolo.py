@@ -22,6 +22,7 @@ CONECTAR = "conectar"
 PROYECTO_INFO = "proyecto_info"
 LISTAR_PLCS = "listar_plcs"
 LISTAR_BLOQUES = "listar_bloques"
+LISTAR_ATRIBUTOS = "listar_atributos"
 LISTAR_BIBLIOTECAS = "listar_bibliotecas"
 EXPORTAR_BLOQUE = "exportar_bloque"
 DORMIR = "dormir"
@@ -40,6 +41,7 @@ OPS_LECTURA = (
     PROYECTO_INFO,
     LISTAR_PLCS,
     LISTAR_BLOQUES,
+    LISTAR_ATRIBUTOS,
     LISTAR_BIBLIOTECAS,
     EXPORTAR_BLOQUE,
     DORMIR,
@@ -63,6 +65,7 @@ ARGS_REQUERIDOS: dict[str, tuple[str, ...]] = {
     PROYECTO_INFO: (),
     LISTAR_PLCS: (),
     LISTAR_BLOQUES: ("plc",),
+    LISTAR_ATRIBUTOS: ("plc", "bloque"),
     LISTAR_BIBLIOTECAS: (),
     EXPORTAR_BLOQUE: ("plc", "bloque", "carpeta"),
     DORMIR: ("segundos",),

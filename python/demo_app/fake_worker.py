@@ -176,6 +176,23 @@ class FakeWorker:
             raise ErrorFake(p.PARAMETROS_INVALIDOS, "'plc' debe ser una cadena")
         return {"bloques": copy.deepcopy(self._plc(plc))}
 
+    def op_listar_atributos(self, args: dict[str, Any]) -> dict[str, Any]:
+        plc = args["plc"]
+        bloque = args["bloque"]
+        if not isinstance(plc, str) or not isinstance(bloque, str):
+            raise ErrorFake(p.PARAMETROS_INVALIDOS, "'plc' y 'bloque' deben ser cadenas")
+        bloque_dict = self._bloque(plc, bloque)
+        # Atributos simulados: las claves del bloque son los atributos; las que
+        # están en PROPIEDADES_ESCRITIBLES son lectura_y_escritura y el resto
+        # solo_lectura (mismo mapeo conceptual que el worker C# real, que las
+        # obtiene de GetAttributeInfos; Core.cs:91).
+        return {"atributos": [
+            {"nombre": clave,
+             "acceso": ("lectura_y_escritura"
+                        if clave in PROPIEDADES_ESCRITIBLES else "solo_lectura")}
+            for clave in sorted(bloque_dict)
+        ]}
+
     def op_listar_bibliotecas(self, _args: dict[str, Any]) -> dict[str, Any]:
         self._exigir_conectado()
         return {"bibliotecas": copy.deepcopy(self.bibliotecas)}

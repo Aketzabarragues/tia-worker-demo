@@ -61,7 +61,7 @@ Reglas:
 | `worker_muerto` | cliente | el worker murió (EOF inesperado o pipe roto) |
 | `respuesta_invalida` | cliente | línea de respuesta no parseable o id desincronizado |
 
-## Operaciones (14) — un ejemplo cada una
+## Operaciones (15) — un ejemplo cada una
 
 Las escrituras solo funcionan con `--permitir-escritura` (y `--permitir-crear`
 para `crear_proyecto`). El worker falso acepta los mismos mensajes.
@@ -187,7 +187,21 @@ separadores, fuera de la carpeta, o transacción activa: crear/abrir/cerrar
 proyectos dentro de una transacción está prohibido por las referencias,
 SKILL.md:236-239).
 
-## Casos de contrato (C1..C14)
+### 15. `listar_atributos` — args: `plc`, `bloque` (requiere conexión)
+
+Petición: `{"id": 15, "op": "listar_atributos", "args": {"plc": "PLC_1", "bloque": "FB1"}}`
+Respuesta: `{"id": 15, "ok": true, "data": {"atributos": [{"nombre": "Name", "acceso": "lectura_y_escritura"}, {"nombre": "Title", "acceso": "solo_lectura"}]}}`
+Errores: `plc_no_encontrado`, `bloque_no_encontrado`. Ruta real del worker:
+`IEngineeringObject.GetAttributeInfos()` (Core.cs:91) →
+`EngineeringAttributeInfo.Name` (Core.cs:30) + `.AccessMode` (Core.cs:31).
+El string `acceso` es un mapeo PROPIO del demo del enum del stub
+`EngineeringAttributeAccessMode` (None=0, Read=1, Write=2, ReadWrite=3,
+Core.cs:22-27): `ninguno`, `solo_lectura`, `solo_escritura`,
+`lectura_y_escritura`; un valor fuera de esos cuatro se informa como
+número. Los nombres de atributo REALES se verán en Windows
+(NO_VERIFICADO.md); el ejemplo muestra la forma esperada.
+
+## Casos de contrato (C1..C15)
 
 Los reutilizan `python/tests/test_contrato.py` (automático contra el worker
 falso) y las pruebas manuales de Windows (`docs/PRUEBAS_WINDOWS.md`, punto 10
@@ -210,6 +224,7 @@ con un pid válido; "transaccion" = además `transaccion_iniciar`.
 | C12 | `transaccion_confirmar` | `{}` | transaccion | ok; claves `confirmada`, `texto` |
 | C13 | `transaccion_revertir` | `{}` | sin transacción | error `transaccion_no_activa` |
 | C14 | `crear_proyecto` | `{"carpeta": <tmp>, "nombre": "ProyectoContrato"}` | — | ok; claves `nombre`, `ruta`; carpeta creada |
+| C15 | `listar_atributos` | `{"plc": "PLC_1", "bloque": "FB1"}` | conectado | ok; clave `atributos`; cada atributo con `nombre` y `acceso` |
 
 Nota: en el worker real, C13 con transacción activa revertiría (caso positivo
 cubierto por la suite Python y por PRUEBAS_WINDOWS punto 5).

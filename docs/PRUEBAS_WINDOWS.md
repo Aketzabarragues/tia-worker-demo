@@ -87,7 +87,7 @@ echo '{"id":1,"op":"ping","args":{}}' | worker\bin\Release\TiaWorker.exe --resol
 ```powershell
 cd python
 python -m demo_app.tui --worker ..\worker\bin\Release\TiaWorker.exe
-# opciones: 2 (ver estado), 1 (conectar), 3 (listar PLC), 4 (listar bloques), 5 (exportar)
+# opciones: 2 (ver estado), 1 (conectar), 3 (listar PLC), 4 (listar bloques), 5 (listar atributos), 6 (exportar)
 ```
 
 - Resultado esperado: valores en ms/segundos anotados; el worker arranca en
@@ -195,6 +195,6 @@ Get-ChildItem dist\demo -Recurse -Filter "Siemens*"
 
 ## Casos de contrato
 
-Ejecuta los casos C1..C14 de `docs/PROTOCOLO.md` contra el worker real con un
+Ejecuta los casos C1..C15 de `docs/PROTOCOLO.md` contra el worker real con un
 proyecto de prueba copiado (los de escritura con `--permitir-escritura
 --permitir-crear`). Anota desviaciones en RESULTADOS.md: tabla "Contrato".

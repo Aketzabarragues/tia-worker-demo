@@ -86,7 +86,7 @@ Propiedades escribibles detectadas: ______________________________
 | Proyecto de otra versión | | |
 | Escritura sin `--permitir-escritura` | | |
 
-## Contrato (C1..C14 contra el worker real)
+## Contrato (C1..C15 contra el worker real)
 
 | Caso | Ok | Desviación respecto a PROTOCOLO.md |
 |---|---|---|
@@ -104,3 +104,4 @@ Propiedades escribibles detectadas: ______________________________
 | C12 | | |
 | C13 | | |
 | C14 | | |
+| C15 | | |

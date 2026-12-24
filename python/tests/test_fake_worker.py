@@ -102,6 +102,20 @@ def test_listar_plcs_y_bloques(proc):
     assert inexistente["error"]["tipo"] == p.PLC_NO_ENCONTRADO
 
 
+def test_listar_atributos(proc):
+    sin_conectar = pedir(proc, peticion(1, p.LISTAR_ATRIBUTOS, plc="PLC_1", bloque="FB1"))
+    assert sin_conectar["error"]["tipo"] == p.NO_CONECTADO
+    pedir(proc, peticion(2, p.CONECTAR, pid=4321))
+    respuesta = pedir(proc, peticion(3, p.LISTAR_ATRIBUTOS, plc="PLC_1", bloque="FB1"))
+    accesos = {a["nombre"]: a["acceso"] for a in respuesta["data"]["atributos"]}
+    # Las claves del bloque simulado son los atributos; solo "nombre" está en
+    # PROPIEDADES_ESCRITIBLES (lectura_y_escritura); el resto, solo_lectura.
+    assert accesos == {"nombre": "lectura_y_escritura",
+                       "numero": "solo_lectura", "lenguaje": "solo_lectura"}
+    inexistente = pedir(proc, peticion(4, p.LISTAR_ATRIBUTOS, plc="PLC_1", bloque="FB9"))
+    assert inexistente["error"]["tipo"] == p.BLOQUE_NO_ENCONTRADO
+
+
 def test_listar_bibliotecas(proc):
     pedir(proc, peticion(1, p.CONECTAR, pid=4321))
     respuesta = pedir(proc, peticion(2, p.LISTAR_BIBLIOTECAS))
