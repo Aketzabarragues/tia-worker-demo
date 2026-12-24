@@ -59,7 +59,9 @@ namespace TiaWorker
             if (Modo == ModoPropio)
             {
                 // Debe registrarse antes de referenciar ningún tipo de Openness
-                // (SKILL.md:44-49; patrón estático: OpennessWorker/Program.cs:41-44).
+                // (SKILL.md:44-49). Main lo llama como PRIMERA instrucción y
+                // aísla el código Openness en un método NoInlining: ver la
+                // cabecera de Program.cs.
                 AppDomain.CurrentDomain.AssemblyResolve -= OnAssemblyResolve;
                 AppDomain.CurrentDomain.AssemblyResolve += OnAssemblyResolve;
                 Console.Error.WriteLine("TIA worker: resolvedor propio, ruta " + RutaInstalacion);
@@ -70,11 +72,12 @@ namespace TiaWorker
             }
         }
 
-        // El constructor estático de Program corre antes de Main: el modo se
-        // lee directamente de la línea de comandos.
-        public static string ObtenerModoDesdeArgs()
+        // El modo se lee de los args que recibe Main (antes se leía de
+        // Environment.GetCommandLineArgs() porque el registro vivía en el
+        // constructor estático de Program; ya no).
+        public static string ObtenerModoDesdeArgs(string[] args)
         {
-            foreach (string arg in Environment.GetCommandLineArgs())
+            foreach (string arg in args)
             {
                 if (arg.StartsWith("--resolver=", StringComparison.OrdinalIgnoreCase))
                 {

@@ -1,15 +1,29 @@
 // Bucle del worker: una línea JSON por mensaje en stdin/stdout, UTF-8.
 //
-// Patrón citado del informe 01_patrones_openness.md sección 6
+// ORDEN DEL RESOLVEDOR (contrato SKILL.md:44-49: "register the event before
+// any Openness type is referenced. This includes method parameters, return
+// types, and class properties — not just method bodies"):
+//   1. Main registra el AssemblyResolve como PRIMERA instrucción, leyendo el
+//      modo de sus args (Resolucion.Registrar).
+//   2. Todo lo que transporta tipos Openness (ContextoTia con sus campos
+//      TiaPortal/Project/ExclusiveAccess/Transaction y las clases de
+//      operaciones) se instancia dentro de EjecutarBucle, marcado
+//      NoInlining: el JIT de Main NO resuelve esos tipos; EjecutarBucle se
+//      compila sólo al ser llamado, con el resolvedor ya activo.
+// DESVÍA del patrón citado (SKILL.md:48-50 recomienda constructor estático
+// de Program): el ctor estático no acota qué IL se compila antes de la
+// primera instrucción de Main; si Main referenciara ContextoTia o las
+// operaciones directamente, su propia compilación las resolvería con los
+// tipos Openness de sus campos. Main-first + NoInlining hace el orden
+// explícito y verificable.
+//
+// Patrón de bucle citado del informe 01_patrones_openness.md sección 6
 // (OpennessWorker/Program.cs):
 //   - Console.InputEncoding/OutputEncoding = UTF8 (Program.cs:48-49)
 //   - while ((line = Console.In.ReadLine()) is not null) (Program.cs:58)
 //   - Console.Out.WriteLine(JsonSerializer.Serialize(...)) + Flush
 //     (Program.cs:61-62); stdout SOLO respuestas, stderr SOLO logs
 //     (Program.cs:51).
-// El AssemblyResolve se registra en el constructor ESTATICO de Program antes
-// de referenciar tipos de Openness (SKILL.md:44-49; OpennessWorker/Program.cs:
-// 41-44). Todo el código Openness vive en clases aparte (Operaciones/).
 //
 // LIMITACIÓN net48 (ver docs/NO_VERIFICADO.md): no existe
 // PosixSignalRegistration, así que la muerte del proceso padre se cubre con
@@ -18,6 +32,7 @@
 // confirmado por su cuenta al perder la sesión de Openness.
 using System;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using TiaWorker.Operaciones;
 
@@ -25,14 +40,23 @@ namespace TiaWorker
 {
     public static class Program
     {
-        static Program()
+        public static int Main(string[] args)
         {
-            // El modo se lee de la línea de comandos directamente: el
-            // constructor estático corre antes de que Main reciba args.
-            Resolucion.Registrar(Resolucion.ObtenerModoDesdeArgs());
+            // PRIMERA instrucción: el resolvedor queda activo antes de que
+            // ningún JIT resuelva tipos Openness (SKILL.md:44-49). Main no
+            // referencia NINGÚN tipo Openness ni tipo que los transporte.
+            Resolucion.Registrar(Resolucion.ObtenerModoDesdeArgs(args));
+            return EjecutarBucle(args);
         }
 
-        public static int Main(string[] args)
+        // NoInlining: impide que el JIT de Main copie este cuerpo (con sus
+        // referencias a ContextoTia/LecturaOperaciones/EscrituraOperaciones,
+        // que arrastran los tipos Openness de sus campos) a la compilación
+        // de Main. Las suscripciones a CancelKeyPress/ProcessExit viven AQUÍ
+        // y no en Main porque sus closures referencian 'contexto': suscribir
+        // desde Main resolvería tipos Openness antes de tiempo.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static int EjecutarBucle(string[] args)
         {
             try
             {

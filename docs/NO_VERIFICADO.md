@@ -62,13 +62,15 @@ desarrollo (Linux, sin TIA Portal). Motivos literales donde aplique.
 - **Orden de carga del AssemblyResolve** (SKILL.md:44-49: "register the event
   before any Openness type is referenced. This includes method parameters,
   return types, and class properties — not just method bodies"): el
-  resolvedor se registra en el constructor ESTATICO de `Program` antes de que
-  `Main` referencie tipos de Openness. PERO `ContextoTia` (OperacionBase.cs)
-  tiene CAMPOS de tipos Openness (`TiaPortal`, `Project`, `ExclusiveAccess`,
-  `Transaction`): si el runtime cargara/JIT-ease ese tipo antes de que el
-  resolvedor esté activo, la carga de `Siemens.Engineering.*` fallaría. El
-  diseño lo cubre (ctor estático → `Resolucion.Registrar` → `Main`), pero el
-  orden real de carga JIT NO se verificó en tiempo de ejecución.
+  resolvedor se registra como PRIMERA instrucción de `Program.Main` y todo
+  el código que transporta tipos Openness (`ContextoTia` con sus campos
+  `TiaPortal`/`Project`/`ExclusiveAccess`/`Transaction`, ya en
+  Operaciones/ContextoTia.cs, y las clases de operaciones) se instancia
+  dentro de `Program.EjecutarBucle`, marcado `NoInlining`: el JIT de Main no
+  resuelve esos tipos. DESVÍA del patrón citado (SKILL.md:48-50: constructor
+  estático de Program), que no acota qué IL se compila antes de la primera
+  instrucción de Main. El orden real de carga JIT NO se verificó en tiempo
+  de ejecución (requiere Windows + TIA real).
 
 ## Rutas de API: corregidas por conjetura razonada, nunca ejecutadas (auditoría B)
 
