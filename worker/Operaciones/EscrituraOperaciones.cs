@@ -110,6 +110,11 @@ namespace TiaWorker.Operaciones
             string bloque = peticion.TextoRequerido("bloque");
             string propiedad = peticion.TextoRequerido("propiedad");
             JToken valor = peticion.ElementoRequerido("valor");
+            // La validación va ANTES de tocar TIA (lección verificada de zc:
+            // "con un numero invalido no se toca TIA en absoluto", informe
+            // 13_number_validacion_fix.md, sección 1).
+            Type tipoEsperado = TipoDePropiedadEscriturable(propiedad);
+            object valorNuevo = ValidarValor(propiedad, valor, tipoEsperado);
             PlcSoftware software = PlcRequerido(plc);
             PlcBlock objetivo = BuscarBloque(software, bloque);
             if (objetivo == null)
@@ -120,8 +125,7 @@ namespace TiaWorker.Operaciones
             // Las propiedades de PlcBlock son get-only en el stub V21
             // (Blocks.cs:64-73): la vía REAL de escritura es
             // IEngineeringObject.SetAttribute(name, value) (Blocks.cs:78) y la
-            // de lectura GetAttribute (Blocks.cs:77). Los NOMBRES de atributo
-            // válidos NO están descubiertos: docs/NO_VERIFICADO.md.
+            // de lectura GetAttribute (Blocks.cs:77; interfaz Core.cs:89-90).
             if (!(objetivo is IEngineeringObject ingenieria))
             {
                 throw new ErrorWorkerExcepcion(TiposError.ApiNoVerificada,
@@ -135,14 +139,15 @@ namespace TiaWorker.Operaciones
             }
             catch (Exception exc)
             {
-                throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                // Con la whitelist verificada de zc, un fallo aquí es
+                // inesperado: error_interno sin haber escrito nada todavía.
+                throw new ErrorWorkerExcepcion(TiposError.ErrorInterno,
                     "no se pudo leer el atributo '" + propiedad + "' de " + plc + "/" +
-                    bloque + " (" + exc.Message + "); revisa el nombre del atributo");
+                    bloque + " (" + exc.Message + ")");
             }
-            object esperado = ConverterValor(valor, TipoDelAtributo(anterior, valor));
             try
             {
-                ingenieria.SetAttribute(propiedad, esperado); // Blocks.cs:78
+                ingenieria.SetAttribute(propiedad, valorNuevo); // Blocks.cs:78
             }
             catch (Exception exc)
             {
@@ -159,7 +164,7 @@ namespace TiaWorker.Operaciones
             }
             // RELEER y comparar: si el valor no cambió, fallo silencioso.
             object releido = ingenieria.GetAttribute(propiedad); // Blocks.cs:77
-            if (!Equals(releido, esperado))
+            if (!Equals(releido, valorNuevo))
             {
                 throw new ErrorWorkerExcepcion(TiposError.FalloSilencioso,
                     "la propiedad '" + propiedad + "' de " + plc + "/" + bloque +
@@ -173,6 +178,79 @@ namespace TiaWorker.Operaciones
                 ["valor_anterior"] = anterior,
                 ["valor"] = releido,
             };
+        }
+
+        // Propiedades ESCRIBIBLES de un bloque PlcBlock, alineadas con la
+        // referencia zc-automation-suite: PROPIEDADES_EDITABLES =
+        // frozenset({"Name", "Number"}) (backend/zc_suite/tia_ops/bloques.py:58).
+        // Title/Comment/Author/Version son la ruta OFFLINE del simulador SD
+        // (backend/zc_suite/simatic/sd/propiedades.py:46): fuera del alcance
+        // del demo Openness, NO se aceptan (docs/NO_VERIFICADO.md).
+        private static readonly Dictionary<string, Type> PROPIEDADES_ESCRITIBLES =
+            new Dictionary<string, Type>
+            {
+                ["Name"] = typeof(string),
+                ["Number"] = typeof(int),
+            };
+
+        private static Type TipoDePropiedadEscriturable(string propiedad)
+        {
+            if (PROPIEDADES_ESCRITIBLES.TryGetValue(propiedad, out Type tipo))
+            {
+                return tipo;
+            }
+            throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                "la propiedad '" + propiedad + "' no es escribible; las propiedades " +
+                "escribibles de un bloque son Name (cadena) y Number (entero)");
+        }
+
+        // Validación del valor con las reglas verificadas de zc
+        // (informe 13_number_validacion_fix.md):
+        //   - Name: cadena no vacía tras strip; se usa la versión strippeada
+        //     (validar_nombre, backend/zc_suite/tia_ops/bloques.py:237-255).
+        //   - Number: entero (incluido 0); se rechazan bool, float y cadenas
+        //     (validar_numero, mismo fichero). DESVÍA menor: zc normaliza
+        //     cadenas numéricas ("123"→123) en su frontera Python; el demo
+        //     exige el entero JSON directamente.
+        //   - Tipo pasado a SetAttribute: NATIVO (string/int), NO str(valor)
+        //     como hace el SDK de zc (bloques.py:301 `value=str(valor)`): ese
+        //     str() pertenece a la frontera de su SDK nativo y no es
+        //     verificable aquí contra Openness. Si TIA exigiera otra forma,
+        //     el fallo queda tipado: SetAttribute lanza → error_interno +
+        //     rollback, o el valor no cambia → fallo_silencioso.
+        private static object ValidarValor(string propiedad, JToken valor, Type tipoEsperado)
+        {
+            if (tipoEsperado == typeof(string))
+            {
+                if (valor.Type != JTokenType.String)
+                {
+                    throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                        "'valor' de Name debe ser una cadena");
+                }
+                string texto = valor.Value<string>().Trim();
+                if (texto.Length == 0)
+                {
+                    throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                        "'valor' de Name debe ser una cadena no vacía");
+                }
+                return texto;
+            }
+            // tipoEsperado == typeof(int): Number
+            if (valor.Type != JTokenType.Integer)
+            {
+                throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                    "'valor' de Number debe ser un entero (se rechazan bool, float " +
+                    "y cadenas)");
+            }
+            try
+            {
+                return valor.ToObject<int>();
+            }
+            catch (OverflowException)
+            {
+                throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                    "'valor' de Number es un entero fuera de rango");
+            }
         }
 
         public object CrearProyecto(Peticion peticion)
@@ -263,96 +341,5 @@ namespace TiaWorker.Operaciones
             return (TiaPortal)constructor.Invoke(new[] { modo });
         }
 
-        // Tipado del valor según lo que devuelve GetAttribute (string/bool/int/
-        // double); sin valor previo, heurística por la forma del JSON recibido.
-        private static Type TipoDelAtributo(object actual, JToken valor)
-        {
-            if (actual != null)
-            {
-                return actual.GetType();
-            }
-            if (valor.Type == JTokenType.String)
-            {
-                return typeof(string);
-            }
-            if (valor.Type == JTokenType.Boolean)
-            {
-                return typeof(bool);
-            }
-            if (valor.Type == JTokenType.Integer)
-            {
-                return typeof(int);
-            }
-            if (valor.Type == JTokenType.Float)
-            {
-                return typeof(double);
-            }
-            return null;
-        }
-
-        // Convierte el token JSON del valor al tipo del atributo destino.
-        private static object ConverterValor(JToken elemento, Type destino)
-        {
-            if (destino == null)
-            {
-                throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
-                    "'valor' no es convertible: forma JSON no reconocida y sin valor " +
-                    "previo que indique el tipo del atributo");
-            }
-            try
-            {
-                if (destino == typeof(string))
-                {
-                    return elemento.Type == JTokenType.String
-                        ? elemento.Value<string>()
-                        : elemento.ToString();
-                }
-                if (destino == typeof(bool))
-                {
-                    return elemento.Value<bool>();
-                }
-                if (destino == typeof(int))
-                {
-                    if (elemento.Type != JTokenType.Integer)
-                    {
-                        throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
-                            "'valor' debe ser un entero para " + destino.Name);
-                    }
-                    return elemento.ToObject<int>();
-                }
-                if (destino == typeof(long))
-                {
-                    if (elemento.Type != JTokenType.Integer)
-                    {
-                        throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
-                            "'valor' debe ser un entero largo para " + destino.Name);
-                    }
-                    return elemento.ToObject<long>();
-                }
-                if (destino == typeof(double) || destino == typeof(float))
-                {
-                    if (elemento.Type != JTokenType.Integer && elemento.Type != JTokenType.Float)
-                    {
-                        throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
-                            "'valor' debe ser un número para " + destino.Name);
-                    }
-                    return elemento.ToObject<double>();
-                }
-                if (destino.IsEnum)
-                {
-                    return Enum.Parse(destino, elemento.ToString(), true);
-                }
-            }
-            catch (ErrorWorkerExcepcion)
-            {
-                throw;
-            }
-            catch (Exception)
-            {
-                // Tipo incompatible con el token recibido.
-            }
-            throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
-                "'valor' no es convertible a " + destino.Name);
-        }
     }
 }

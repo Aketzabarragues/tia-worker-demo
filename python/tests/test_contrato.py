@@ -29,12 +29,14 @@ CASOS_DE_CONTRATO: list[tuple] = [
      "conectado", ("ok", {"ruta", "bytes"})),
     ("C9", p.DORMIR, {"segundos": 0.05}, None, ("ok", {"durmio"})),
     ("C10", p.TRANSACCION_INICIAR, {"texto": "contrato"}, "conectado", ("ok", {"texto"})),
-    # C11: "comentario" es un nombre de atributo EN ESPAÑOL que probablemente
-    # no exista en la API real de Openness: a confirmar en Windows (el worker
-    # falso lo acepta; el real dependerá del nombre de atributo correcto).
-    # Ver docs/PROTOCOLO.md (tabla C11) y docs/NO_VERIFICADO.md.
+    # C11: Name es una de las dos propiedades escribibles verificadas en zc
+    # (PROPIEDADES_EDITABLES = {"Name", "Number"}, bloques.py:58). El caso usa
+    # Name con cadena no vacía; la validación de Number (entero) y los
+    # rechazos de tipo se cubren en test_fake_worker
+    # ::test_cambiar_propiedad_valida_tipos. El comportamiento REAL de TIA
+    # con SetAttribute("Name") se confirma en Windows.
     ("C11", p.CAMBIAR_PROPIEDAD,
-     {"plc": "PLC_1", "bloque": "FB1", "propiedad": "comentario", "valor": "v"},
+     {"plc": "PLC_1", "bloque": "FB1", "propiedad": "Name", "valor": "FB1_nuevo"},
      "transaccion", ("ok", {"plc", "bloque", "propiedad", "valor_anterior", "valor"})),
     ("C12", p.TRANSACCION_CONFIRMAR, {}, "transaccion", ("ok", {"confirmada", "texto"})),
     # tras confirmar no hay transacción activa: revertir debe dar error tipado

@@ -50,8 +50,8 @@ Fecha de ejecución: ________ · Máquina/TIA: ______________________________
 
 | Propiedad probada | Valor | Resultado (ok / fallo_silencioso / otro) | Mensaje literal |
 |---|---|---|---|
-| (escribible, p. ej. comentario) | | | |
-| (solo lectura, p. ej. numero) | | | |
+| (escribible, p. ej. Name) | | | |
+| (no escribible, p. ej. Title) | | | |
 
 Propiedades escribibles detectadas: ______________________________
 

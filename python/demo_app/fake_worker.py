@@ -42,9 +42,18 @@ _PLCS_INICIALES: list[dict[str, Any]] = [
     {"nombre": "PLC_2", "grupo": "GrupoPrueba", "ruta": ["GrupoPrueba"]},
 ]
 
-# Propiedades que el simulador deja escribir; el resto simula solo-lectura y
-# provoca "fallo_silencioso" al relee.
-PROPIEDADES_ESCRITIBLES = {"nombre", "comentario", "autor"}
+# Propiedades que el simulador deja escribir: whitelist verificada en zc
+# (PROPIEDADES_EDITABLES = {"Name", "Number"}, backend/zc_suite/tia_ops/
+# bloques.py:58). El resto simula solo-lectura y provoca "fallo_silencioso".
+PROPIEDADES_ESCRITIBLES = {"Name", "Number"}
+
+# Mapa de atributos Openness reales a las claves del bloque simulado: el
+# worker falso guarda los bloques con claves de protocolo (nombre/numero) y
+# traduce Name/Number a ellas.
+_ATRIBUTOS_A_CLAVES = {"Name": "nombre", "Number": "numero"}
+
+# Claves del bloque que corresponden a atributos escribibles.
+_CLAVES_ESCRITIBLES = frozenset(_ATRIBUTOS_A_CLAVES.values())
 
 
 class ErrorFake(Exception):
@@ -182,14 +191,15 @@ class FakeWorker:
         if not isinstance(plc, str) or not isinstance(bloque, str):
             raise ErrorFake(p.PARAMETROS_INVALIDOS, "'plc' y 'bloque' deben ser cadenas")
         bloque_dict = self._bloque(plc, bloque)
-        # Atributos simulados: las claves del bloque son los atributos; las que
-        # están en PROPIEDADES_ESCRITIBLES son lectura_y_escritura y el resto
-        # solo_lectura (mismo mapeo conceptual que el worker C# real, que las
-        # obtiene de GetAttributeInfos; Core.cs:91).
+        # Atributos simulados: las claves del bloque son los atributos; las
+        # que mapean a un atributo escribible (Name/Number) son
+        # lectura_y_escritura y el resto solo_lectura (mismo mapeo conceptual
+        # que el worker C# real, que las obtiene de GetAttributeInfos;
+        # Core.cs:91).
         return {"atributos": [
             {"nombre": clave,
-             "acceso": ("lectura_y_escritura"
-                        if clave in PROPIEDADES_ESCRITIBLES else "solo_lectura")}
+             "acceso": ("lectura_y_escritura" if clave in _CLAVES_ESCRITIBLES
+                        else "solo_lectura")}
             for clave in sorted(bloque_dict)
         ]}
 
@@ -283,15 +293,33 @@ class FakeWorker:
         )
         if not isinstance(propiedad, str) or not propiedad:
             raise ErrorFake(p.PARAMETROS_INVALIDOS, "'propiedad' debe ser una cadena no vacía")
-        bloque = self._bloque(plc, nombre)
         if propiedad not in PROPIEDADES_ESCRITIBLES:
-            # Propiedad de solo lectura simulada: el valor NO cambia y el
-            # releer del worker detecta el fallo silencioso.
-            self._log(f"propiedad {propiedad!r} de solo lectura en {nombre!r}")
-        anterior = bloque.get(propiedad)
-        if propiedad in PROPIEDADES_ESCRITIBLES:
-            bloque[propiedad] = valor
-        releido = bloque.get(propiedad)
+            # Whitelist Name/Number (zc bloques.py:58): cualquier otra
+            # propiedad se simula como solo-lectura; el worker real detecta
+            # el fallo por releer (o SetAttribute lanza).
+            self._log(f"propiedad {propiedad!r} no escribible en el simulador")
+            raise ErrorFake(
+                p.FALLO_SILENCIOSO,
+                f"la propiedad {propiedad!r} de {plc!r}/{nombre!r} no cambió "
+                "(no es una propiedad escribible simulada)")
+        # Validación ANTES de tocar el bloque simulado (misma lección que zc:
+        # con un valor inválido no se toca TIA en absoluto).
+        if propiedad == "Name":
+            if not isinstance(valor, str) or not valor.strip():
+                raise ErrorFake(p.PARAMETROS_INVALIDOS,
+                                "'valor' de Name debe ser una cadena no vacía")
+            valor = valor.strip()
+        else:  # Number
+            # Regla de zc (informe 13): entero incluido 0; bool rechazado pese
+            # a isinstance(True, int).
+            if not isinstance(valor, int) or isinstance(valor, bool):
+                raise ErrorFake(p.PARAMETROS_INVALIDOS,
+                                "'valor' de Number debe ser un entero")
+        bloque = self._bloque(plc, nombre)
+        clave = _ATRIBUTOS_A_CLAVES[propiedad]
+        anterior = bloque.get(clave)
+        bloque[clave] = valor
+        releido = bloque.get(clave)
         if releido != valor:
             raise ErrorFake(
                 p.FALLO_SILENCIOSO,

@@ -149,19 +149,22 @@ se libera para no filtrar la sesión).
 
 ### 11. `cambiar_propiedad` — args: `plc`, `bloque`, `propiedad`, `valor` (requiere escritura + transacción activa)
 
-Petición: `{"id": 11, "op": "cambiar_propiedad", "args": {"plc": "PLC_1", "bloque": "FB1", "propiedad": "comentario", "valor": "v"}}`
-Respuesta: `{"id": 11, "ok": true, "data": {"plc": "PLC_1", "bloque": "FB1", "propiedad": "comentario", "valor_anterior": null, "valor": "v"}}`
-El worker real escribe con `IEngineeringObject.SetAttribute` y RELEE con
-`GetAttribute` (las propiedades CLR de `PlcBlock` son get-only): si el valor
-releído no cambió responde `fallo_silencioso`; si la escritura lanza, libera
-la transacción con rollback y responde `error_interno` con el mensaje real.
-`propiedad` debe ser un nombre de atributo REAL de Openness: los nombres
-válidos no están descubiertos (ver NO_VERIFICADO.md); el caso C11 usa
-`"comentario"`, **a confirmar en Windows**. El valor se tipa según lo que
-devuelve `GetAttribute` (string/bool/int/double); si no es convertible,
-`parametros_invalidos`. Errores: `escritura_no_permitida`,
-`transaccion_no_activa`, `parametros_invalidos`, `fallo_silencioso`,
-`error_interno`.
+Petición: `{"id": 11, "op": "cambiar_propiedad", "args": {"plc": "PLC_1", "bloque": "FB1", "propiedad": "Name", "valor": "FB1_nuevo"}}`
+Respuesta: `{"id": 11, "ok": true, "data": {"plc": "PLC_1", "bloque": "FB1", "propiedad": "Name", "valor_anterior": "FB1", "valor": "FB1_nuevo"}}`
+Las propiedades escribibles están en whitelist, alineadas con la referencia
+zc-automation-suite: `Name` (cadena no vacía; se usa strippeada) y `Number`
+(entero; `PROPIEDADES_EDITABLES = {"Name", "Number"}`,
+`backend/zc_suite/tia_ops/bloques.py:58`). Cualquier otra propiedad
+(p. ej. las offline `Title`, `Comment`, `Author`, `Version`, ruta del
+simulador SD en `simatic/sd/propiedades.py:46`) responde
+`parametros_invalidos`. La validación del valor va ANTES de tocar TIA.
+El worker real escribe con `IEngineeringObject.SetAttribute` (tipo NATIVO:
+string/int) y RELEE con `GetAttribute` (las propiedades CLR de `PlcBlock`
+son get-only): si el valor releído no cambió responde `fallo_silencioso`;
+si la escritura lanza, libera la transacción con rollback y responde
+`error_interno` con el mensaje real. Errores: `escritura_no_permitida`,
+`transaccion_no_activa`, `parametros_invalidos`, `plc_no_encontrado`,
+`bloque_no_encontrado`, `fallo_silencioso`, `error_interno`.
 
 ### 12. `transaccion_confirmar` — sin args (requiere escritura + transacción activa)
 
@@ -220,7 +223,7 @@ con un pid válido; "transaccion" = además `transaccion_iniciar`.
 | C8 | `exportar_bloque` | `{"plc": "PLC_1", "bloque": "FB1", "carpeta": <tmp>}` | conectado | ok; claves `ruta`, `bytes`; fichero existe |
 | C9 | `dormir` | `{"segundos": 0.05}` | — | ok; clave `durmio` |
 | C10 | `transaccion_iniciar` | `{"texto": "contrato"}` | conectado | ok; clave `texto` |
-| C11 | `cambiar_propiedad` | `{"plc": "PLC_1", "bloque": "FB1", "propiedad": "comentario", "valor": "v"}` | transaccion | ok; claves `plc`, `bloque`, `propiedad`, `valor_anterior`, `valor` (nombre de atributo **a confirmar en Windows**) |
+| C11 | `cambiar_propiedad` | `{"plc": "PLC_1", "bloque": "FB1", "propiedad": "Name", "valor": "FB1_nuevo"}` | transaccion | ok; claves `plc`, `bloque`, `propiedad`, `valor_anterior`, `valor` (Name/Number verificadas en zc; comportamiento real **a confirmar en Windows**) |
 | C12 | `transaccion_confirmar` | `{}` | transaccion | ok; claves `confirmada`, `texto` |
 | C13 | `transaccion_revertir` | `{}` | sin transacción | error `transaccion_no_activa` |
 | C14 | `crear_proyecto` | `{"carpeta": <tmp>, "nombre": "ProyectoContrato"}` | — | ok; claves `nombre`, `ruta`; carpeta creada |

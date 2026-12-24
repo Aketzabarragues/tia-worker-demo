@@ -108,10 +108,11 @@ def test_listar_atributos(proc):
     pedir(proc, peticion(2, p.CONECTAR, pid=4321))
     respuesta = pedir(proc, peticion(3, p.LISTAR_ATRIBUTOS, plc="PLC_1", bloque="FB1"))
     accesos = {a["nombre"]: a["acceso"] for a in respuesta["data"]["atributos"]}
-    # Las claves del bloque simulado son los atributos; solo "nombre" está en
-    # PROPIEDADES_ESCRITIBLES (lectura_y_escritura); el resto, solo_lectura.
+    # Las claves del bloque simulado son los atributos; "nombre" y "numero"
+    # mapean a los escribibles Name/Number (lectura_y_escritura) y el resto
+    # solo_lectura (fake_worker._CLAVES_ESCRITIBLES).
     assert accesos == {"nombre": "lectura_y_escritura",
-                       "numero": "solo_lectura", "lenguaje": "solo_lectura"}
+                       "numero": "lectura_y_escritura", "lenguaje": "solo_lectura"}
     inexistente = pedir(proc, peticion(4, p.LISTAR_ATRIBUTOS, plc="PLC_1", bloque="FB9"))
     assert inexistente["error"]["tipo"] == p.BLOQUE_NO_ENCONTRADO
 
@@ -166,7 +167,7 @@ def test_escrituras_prohibidas_sin_flag():
             (p.TRANSACCION_INICIAR, {"texto": "x"}),
             (p.TRANSACCION_CONFIRMAR, {}),
             (p.TRANSACCION_REVERTIR, {}),
-            (p.CAMBIAR_PROPIEDAD, {"plc": "PLC_1", "bloque": "FB1", "propiedad": "comentario",
+            (p.CAMBIAR_PROPIEDAD, {"plc": "PLC_1", "bloque": "FB1", "propiedad": "Name",
                                    "valor": "v"}),
             (p.CREAR_PROYECTO, {"carpeta": "/tmp", "nombre": "P"}),
         ]:
@@ -182,7 +183,7 @@ def test_transaccion_completa_confirmar(proc):
     duplicada = pedir(proc, peticion(3, p.TRANSACCION_INICIAR, texto="otra"))
     assert duplicada["error"]["tipo"] == p.TRANSACCION_YA_ACTIVA
     cambio = pedir(proc, peticion(4, p.CAMBIAR_PROPIEDAD, plc="PLC_1", bloque="FB1",
-                                  propiedad="comentario", valor="hola"))
+                                  propiedad="Name", valor="hola"))
     assert cambio["ok"] is True
     assert cambio["data"]["valor"] == "hola"
     confirmar = pedir(proc, peticion(5, p.TRANSACCION_CONFIRMAR))
@@ -194,17 +195,37 @@ def test_transaccion_completa_confirmar(proc):
 def test_cambiar_propiedad_requiere_transaccion(proc):
     pedir(proc, peticion(1, p.CONECTAR, pid=4321))
     respuesta = pedir(proc, peticion(2, p.CAMBIAR_PROPIEDAD, plc="PLC_1", bloque="FB1",
-                                     propiedad="comentario", valor="x"))
+                                     propiedad="Name", valor="x"))
     assert respuesta["error"]["tipo"] == p.TRANSACCION_NO_ACTIVA
 
 
-def test_cambiar_propiedad_solo_lectura_fallo_silencioso(proc):
+def test_cambiar_propiedad_no_escribible_fallo_silencioso(proc):
     pedir(proc, peticion(1, p.CONECTAR, pid=4321))
     pedir(proc, peticion(2, p.TRANSACCION_INICIAR, texto="t"))
     respuesta = pedir(proc, peticion(3, p.CAMBIAR_PROPIEDAD, plc="PLC_1", bloque="FB1",
-                                     propiedad="numero", valor=99))
+                                     propiedad="Title", valor="x"))
     assert respuesta["ok"] is False
     assert respuesta["error"]["tipo"] == p.FALLO_SILENCIOSO
+
+
+def test_cambiar_propiedad_valida_tipos(proc):
+    pedir(proc, peticion(1, p.CONECTAR, pid=4321))
+    pedir(proc, peticion(2, p.TRANSACCION_INICIAR, texto="t"))
+    # Name: cadena no vacía tras strip (regla validar_nombre de zc).
+    vacio = pedir(proc, peticion(3, p.CAMBIAR_PROPIEDAD, plc="PLC_1", bloque="FB1",
+                                 propiedad="Name", valor="   "))
+    assert vacio["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    # Number: entero JSON; se rechazan cadenas y bool (regla validar_numero).
+    numero_cadena = pedir(proc, peticion(4, p.CAMBIAR_PROPIEDAD, plc="PLC_1", bloque="FB1",
+                                         propiedad="Number", valor="123"))
+    assert numero_cadena["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    bool_no_entero = pedir(proc, peticion(5, p.CAMBIAR_PROPIEDAD, plc="PLC_1", bloque="FB1",
+                                          propiedad="Number", valor=True))
+    assert bool_no_entero["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    # Entero válido (incluido 0): se aplica.
+    cero = pedir(proc, peticion(6, p.CAMBIAR_PROPIEDAD, plc="PLC_1", bloque="FB1",
+                                propiedad="Number", valor=0))
+    assert cero["ok"] is True and cero["data"]["valor"] == 0
 
 
 def test_revertir_explicita_registra_journal(tmp_path):

@@ -113,7 +113,7 @@ python -m demo_app.tui --worker ..\worker\bin\Release\TiaWorker.exe
   c) iniciar + cambiar_propiedad + MATAR el proceso de Python (Cerrar la TUI
   o Task Manager) → al reconectar, el cambio no debe haberse aplicado
   (rollback por fin de stdin / pérdida de sesión Openness).
-- Comando: opción 6 de la TUI (flujo de transacción) + `taskkill /IM python.exe`
+- Comando: opción 7 de la TUI (flujo de transacción) + `taskkill /IM python.exe`
   en el caso c).
 - Resultado esperado: a) cambio visible en TIA tras confirmar; b) cambio
   revertido; c) sin cambio tras matar Python (anotar si TIA dejó el proyecto
@@ -122,14 +122,19 @@ python -m demo_app.tui --worker ..\worker\bin\Release\TiaWorker.exe
 
 ## 6. cambiar_propiedad con releer y fallo silencioso
 
-- Qué hacer: prueba una propiedad escribible (p. ej. `comentario` o `nombre`
-  de un bloque) y una de solo lectura (p. ej. `numero`).
-- Comando: opción 6 de la TUI; probar `propiedad=comentario valor=x` y
-  `propiedad=numero valor=99`.
-- Resultado esperado: la escribible devuelve OK con `valor_anterior` y
-  `valor`; la de solo lectura devuelve error `fallo_silencioso` (el worker
-  fija y RELEE; si el valor no cambió, error). Anotar qué propiedades resultaron
-  escribibles de verdad.
+- Qué hacer: prueba las dos propiedades escribibles de la whitelist
+  (`Name` y `Number`, verificadas en zc: `PROPIEDADES_EDITABLES`,
+  `backend/zc_suite/tia_ops/bloques.py:58`) y una no escribible (p. ej.
+  `Title`).
+- Comando: opción 7 de la TUI; probar `propiedad=Name valor=FB1_nuevo`,
+  `propiedad=Number valor=2` y `propiedad=Title valor=x`.
+- Resultado esperado: las escribibles devuelven OK con `valor_anterior` y
+  `valor`; la no escribible devuelve `parametros_invalidos` (whitelist del
+  demo). En el worker real, si TIA acepta la escritura pero el valor no
+  cambia, el releer detecta `fallo_silencioso`; si `SetAttribute` lanza,
+  `error_interno` con rollback. Anotar qué propiedades resultaron escribibles
+  de verdad y con qué tipo (`SetAttribute` recibe el tipo NATIVO string/int;
+  el SDK de zc pasa `str(valor)` en su propia frontera, ver NO_VERIFICADO.md).
 - Apuntar en RESULTADOS.md: tabla "cambiar_propiedad".
 
 ## 7. Coexistencia con la rueda siemens_tia_scripting

@@ -108,14 +108,21 @@ desarrollo (Linux, sin TIA Portal). Motivos literales donde aplique.
 
 ## Escritura de atributos y transacciones (auditorías C, H)
 
-- **Los NOMBRES de atributo escribibles de `PlcBlock` se desconocen**: el
-  stub no los enumera (`GetAttribute`/`SetAttribute` son genéricos,
-  Blocks.cs:77-78). `cambiar_propiedad` puede no tener NINGÚN atributo
-  válido: con un nombre inexistente, o `GetAttribute` lanza
-  (`parametros_invalidos`), o `SetAttribute` lanza (`error_interno` +
-  rollback), o el valor no cambia (`fallo_silencioso`). El caso de contrato
-  C11 usa `"comentario"` (nombre en español, probablemente inexistente en la
-  API real): marcado "a confirmar en Windows" en PROTOCOLO.md.
+- **Atributos escribibles de `PlcBlock`**: el demo acepta SOLO `Name`
+  (cadena) y `Number` (entero), la whitelist verificada en
+  zc-automation-suite (`PROPIEDADES_EDITABLES`,
+  `backend/zc_suite/tia_ops/bloques.py:58`). `Title`/`Comment`/`Author`/
+  `Version` son la ruta OFFLINE del simulador SD
+  (`backend/zc_suite/simatic/sd/propiedades.py:46`), fuera del alcance del
+  demo. El stub no enumera nombres de atributo (`GetAttribute`/`SetAttribute`
+  son genéricos, Blocks.cs:77-78). SIN VERIFICAR contra Openness real:
+  (a) que `SetAttribute("Name"/"Number")` sea la vía correcta y acepte el
+  tipo NATIVO (string/int) — el SDK de zc pasa `str(valor)` en su propia
+  frontera (`bloques.py:301`), no verificable aquí contra Openness; si TIA
+  exigiera otra forma, los fallos quedan tipados (`error_interno` +
+  rollback, o `fallo_silencioso`); (b) los `AccessMode` reales que devuelve
+  `GetAttributeInfos`. El caso de contrato C11 usa `Name`: a confirmar el
+  comportamiento real en Windows.
 - El **rollback real** tras un fallo de `SetAttribute` (o tras un kill duro)
   depende de TIA Portal (`Dispose` sin `CommitOnDispose`, SKILL.md:230-234):
   no se verificó.

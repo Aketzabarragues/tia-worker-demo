@@ -152,8 +152,16 @@ def accion_transaccion(cliente: Cliente) -> None:
         return
     plc = pedir("Plc", "PLC_1")
     bloque = pedir("Bloque", "FB1")
-    propiedad = pedir("Propiedad", "comentario")
-    valor = pedir("Valor", "valor TUI")
+    propiedad = pedir("Propiedad (Name o Number)", "Name")
+    valor: object = pedir("Valor", "valor TUI")
+    if propiedad == "Number":
+        # Number exige un entero JSON y la TUI solo lee cadenas: se convierte.
+        # Si no es entero, se envía tal cual y el worker lo rechaza con
+        # parametros_invalidos (la conversión no se simula).
+        try:
+            valor = int(valor)
+        except ValueError:
+            print("Aviso: 'Number' requiere un entero; se enviará la cadena recibida")
     cambio = enviar_y_mostrar(cliente, p.CAMBIAR_PROPIEDAD,
                               {"plc": plc, "bloque": bloque,
                                "propiedad": propiedad, "valor": valor})
