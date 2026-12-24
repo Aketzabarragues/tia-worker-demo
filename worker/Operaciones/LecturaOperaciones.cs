@@ -80,6 +80,12 @@ namespace TiaWorker.Operaciones
                 throw new ErrorWorkerExcepcion(TiposError.PidNoEncontrado,
                     "no hay proceso TIA con pid " + pid);
             }
+            // Liberar la sesión anterior antes de adjuntarse a otro portal:
+            // TiaPortal es IDisposable (Core.cs:229) y cada Attach sin Dispose
+            // filtra una sesión Openness. LiberarTodo revierte cualquier
+            // transacción viva del portal viejo.
+            Contexto.LiberarTodo("conectar");
+            Contexto.LiberarPortal();
             Contexto.Portal = proceso.Attach(); // Core.cs:258
             Contexto.RutaProyecto = proceso.ProjectPath != null
                 ? proceso.ProjectPath.FullName

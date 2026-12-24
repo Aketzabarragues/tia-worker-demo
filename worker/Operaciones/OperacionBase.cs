@@ -61,6 +61,32 @@ namespace TiaWorker.Operaciones
                 }
             }
         }
+
+        // Libera el portal Openness: TiaPortal es IDisposable (Core.cs:229;
+        // Dispose en Core.cs:241). LO LLAMAN fin de stdin, ProcessExit,
+        // CancelKeyPress y conectar; NO lo llaman confirmar/revertir (la
+        // sesión sigue viva tras confirmar).
+        public void LiberarPortal()
+        {
+            TiaPortal portal = Portal;
+            Portal = null;
+            Proyecto = null;
+            RutaProyecto = null;
+            if (portal == null)
+            {
+                return;
+            }
+            try
+            {
+                portal.Dispose(); // Core.cs:241
+                Console.Error.WriteLine("TIA worker: portal liberado");
+            }
+            catch (Exception exc)
+            {
+                Console.Error.WriteLine("TIA worker: error al liberar el portal (" +
+                    exc.Message + ")");
+            }
+        }
     }
 
     public abstract class OperacionBase

@@ -38,8 +38,32 @@ namespace TiaWorker.Operaciones
             }
             // ExclusiveAccess(text): Core.cs:238; solo una a la vez (SKILL.md:202-203)
             Contexto.Acceso = portal.ExclusiveAccess(texto);
-            // Transaction(project, descripcion): Core.cs:52; SKILL.md:221-222
-            Contexto.Transaccion = Contexto.Acceso.Transaction(proyecto, "demo_tia_worker");
+            try
+            {
+                // Transaction(project, descripcion): Core.cs:52; SKILL.md:221-222
+                Contexto.Transaccion = Contexto.Acceso.Transaction(proyecto, "demo_tia_worker");
+            }
+            catch (Exception exc)
+            {
+                // Si Transaction(...) lanza, Acceso queda fijado con
+                // Transaccion a null y el siguiente transaccion_iniciar pediría
+                // un segundo ExclusiveAccess: liberarlo ya (Dispose, Core.cs:57).
+                Console.Error.WriteLine("TIA worker: Acceso.Transaction lanzó: " + exc);
+                ExclusiveAccess acceso = Contexto.Acceso;
+                Contexto.Acceso = null;
+                try
+                {
+                    acceso?.Dispose();
+                }
+                catch (Exception excLib)
+                {
+                    Console.Error.WriteLine("TIA worker: error al liberar el acceso tras el " +
+                        "fallo de Transaction (" + excLib.Message + ")");
+                }
+                throw new ErrorWorkerExcepcion(TiposError.ErrorInterno,
+                    "no se pudo iniciar la transacción: " + exc.Message +
+                    "; acceso exclusivo liberado");
+            }
             Contexto.TextoTransaccion = texto;
             Console.Error.WriteLine("TIA worker: transacción iniciada: " + texto);
             return new Dictionary<string, object> { ["texto"] = texto };
@@ -156,6 +180,16 @@ namespace TiaWorker.Operaciones
                 throw new ErrorWorkerExcepcion(TiposError.CrearProyectoNoPermitido,
                     "crear_proyecto_no_permitido: relanza el worker con --permitir-crear " +
                     "y --permitir-escritura");
+            }
+            // Prohibido crear/abrir/cerrar proyectos dentro de una transacción
+            // activa (SKILL.md:236-239, citado en informe 01_patrones_openness.md:138:
+            // "project create/open/open-with-upgrade/save/save-as/close ... raise a
+            // recoverable exception while a transaction is active").
+            if (Contexto.Transaccion != null)
+            {
+                throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                    "no se puede crear un proyecto con una transacción activa ('" +
+                    Contexto.TextoTransaccion + "'); confirma o revierte primero");
             }
             ExigirResolvedor();
             string carpeta = peticion.TextoRequerido("carpeta");

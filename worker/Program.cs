@@ -50,10 +50,14 @@ namespace TiaWorker
             Console.CancelKeyPress += (sender, evento) =>
             {
                 contexto.LiberarTodo("cancel_key_press");
+                contexto.LiberarPortal(); // TiaPortal : IDisposable, Core.cs:229
                 Environment.Exit(1);
             };
             AppDomain.CurrentDomain.ProcessExit += (sender, evento) =>
+            {
                 contexto.LiberarTodo("process_exit");
+                contexto.LiberarPortal();
+            };
 
             string linea;
             try
@@ -71,6 +75,7 @@ namespace TiaWorker
                 Console.Error.WriteLine("TIA worker: stdin roto (" + exc.Message + ")");
             }
             contexto.LiberarTodo("stdin_cerrado");
+            contexto.LiberarPortal(); // también al salir del bucle por fin de stdin
             return 0;
         }
 
