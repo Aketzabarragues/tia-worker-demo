@@ -1,0 +1,183 @@
+"""Cliente del worker: lanza el proceso y serializa las llamadas.
+
+Una petición a la vez (lock), tiempo máximo por operación (global o por
+operación), reinicio del worker ante timeout o muerte, y cierre limpio.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import queue
+import subprocess
+import threading
+from collections.abc import Sequence
+from typing import Any
+
+from demo_app import protocolo as p
+
+_EOF = object()  # centinela: el reader thread encontró fin de stdin del worker
+
+
+class ErrorCliente(Exception):
+    """Base de los errores del cliente."""
+
+
+class Cliente:
+    """Habla con un worker (real o falso) por stdin/stdout con líneas JSON."""
+
+    def __init__(
+        self,
+        comando: Sequence[str],
+        *,
+        timeout_default: float = 30.0,
+        timeouts_por_op: dict[str, float] | None = None,
+        stderr: Any = None,
+    ) -> None:
+        self._comando = [str(c) for c in comando]
+        self._timeout_default = float(timeout_default)
+        self._timeouts_por_op = {k: float(v) for k, v in (timeouts_por_op or {}).items()}
+        self._stderr = stderr  # None = hereda el stderr del proceso padre
+        self._lock = threading.RLock()
+        self._proc: subprocess.Popen[str] | None = None
+        self._cola: queue.Queue[Any] = queue.Queue()
+        self._siguiente_id = 0
+
+    # --- acceso de prueba ---
+
+    @property
+    def proceso(self) -> subprocess.Popen[str] | None:
+        """Último proceso lanzado (o None si nunca se arrancó)."""
+        return self._proc
+
+    # --- ciclo de vida ---
+
+    def iniciar(self) -> None:
+        with self._lock:
+            if self._proc is None or self._proc.poll() is not None:
+                self._arrancar()
+
+    def reiniciar(self) -> None:
+        """Mata el worker actual (si hay) y lanza uno nuevo."""
+        with self._lock:
+            self._matar()
+            self._arrancar()
+
+    def cerrar(self) -> None:
+        """Cierra stdin, espera al worker y lo mata si no responde."""
+        with self._lock:
+            proc = self._proc
+            if proc is None:
+                return
+            try:
+                if proc.stdin is not None:
+                    proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+
+    def __enter__(self) -> Cliente:
+        self.iniciar()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.cerrar()
+
+    # --- interna ---
+
+    def _arrancar(self) -> None:
+        self._cola = queue.Queue()
+        self._proc = subprocess.Popen(
+            self._comando,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=self._stderr,
+            text=True,
+            encoding="utf-8",
+            bufsize=1,
+        )
+        lector = threading.Thread(target=self._bucle_lectura, args=(self._proc,), daemon=True)
+        lector.start()
+
+    def _bucle_lectura(self, proc: subprocess.Popen[str]) -> None:
+        """Lee líneas del stdout del worker hasta EOF; avisa por la cola."""
+        assert proc.stdout is not None
+        while True:
+            linea = proc.stdout.readline()
+            if linea == "":
+                self._cola.put(_EOF)
+                return
+            self._cola.put(linea)
+
+    def _matar(self) -> None:
+        proc = self._proc
+        if proc is None:
+            return
+        if proc.poll() is None:
+            proc.kill()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=5)
+        self._proc = None
+
+    def _espera_para(self, op: str) -> float:
+        return self._timeouts_por_op.get(op, self._timeout_default)
+
+    # --- API pública ---
+
+    def enviar(
+        self, op: str, args: dict[str, Any] | None = None, timeout: float | None = None
+    ) -> p.Respuesta:
+        """Envía una petición y devuelve la Respuesta del worker.
+
+        Timeout o muerte del worker devuelven Respuesta de error tipada
+        (tipo ``timeout`` / ``worker_muerto``) y relanzan el worker.
+        """
+        with self._lock:
+            if self._proc is None or self._proc.poll() is not None:
+                self._arrancar()
+            self._siguiente_id += 1
+            id_ = self._siguiente_id
+            peticion = p.Peticion(id=id_, op=op, args=dict(args or {}))
+            linea = p.serializar_peticion(peticion)
+            assert self._proc is not None
+            try:
+                assert self._proc.stdin is not None
+                self._proc.stdin.write(linea + "\n")
+                self._proc.stdin.flush()
+            except (BrokenPipeError, OSError):
+                self._matar()
+                return p.respuesta_error(
+                    id_, p.WORKER_MUERTO, f"el worker murió antes de aceptar {op!r}"
+                )
+
+            espera = float(timeout) if timeout is not None else self._espera_para(op)
+            try:
+                elemento = self._cola.get(timeout=espera)
+            except queue.Empty:
+                self._matar()
+                self._arrancar()
+                return p.respuesta_error(
+                    id_, p.TIMEOUT, f"timeout de {espera:g}s en {op!r}; worker reiniciado"
+                )
+
+            if elemento is _EOF:
+                self._matar()
+                self._arrancar()
+                return p.respuesta_error(
+                    id_, p.WORKER_MUERTO, f"el worker murió procesando {op!r}"
+                )
+
+            try:
+                respuesta = p.parsear_respuesta(elemento)
+            except p.ErrorProtocolo as exc:
+                return p.respuesta_error(id_, p.RESPUESTA_INVALIDA, str(exc))
+            if respuesta.id != id_:
+                return p.respuesta_error(
+                    id_,
+                    p.RESPUESTA_INVALIDA,
+                    f"id {respuesta.id!r} inesperado (se esperaba {id_})",
+                )
+            return respuesta
