@@ -7,6 +7,20 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Added
 
+- 2026-12-24: Cerebro Operator inicializado: `.operator-shared/` publicado
+  (instrucciones, catálogo e índice) y `.operator/` privado (gitignoreado):
+  índice completo del proyecto + 6 specs de contratos (protocolo, escritura
+  protegida, compilar vs funcionar, frontera stub↔API real, resolvedor
+  Siemens, paquetes NuGet). SESSION, CHANGELOG y README actualizados.
+
+## [0.1.0] - 2026-12-24
+
+Primera versión publicada. Repo publicado en GitHub
+(`Aketzabarragues/tia-worker-demo`, rama `main`, publicación inicial
+`ee695aa`).
+
+### Added
+
 - 2026-12-24: Demo desechable completa: protocolo JSON de una línea por
   mensaje (14 operaciones), cliente Python serializado con timeout y
   mata-y-relanza, worker falso en Linux con journal de reversiones, worker C#
@@ -17,8 +31,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   modo de acceso, vía GetAttributeInfos; mapeo propio de AccessMode);
   `listar_plcs` ampliado con `grupo` y `ruta` (recorrido recursivo de
   `Project.DeviceGroups`); compilación del worker en Linux contra stubs
-  Openness V21 (csproj estilo SDK + DLLs en `worker/ref/`, atribución MIT en
-  NOTICE.md). Suite: 72 tests.
+  Openness V21 con SDK .NET 10 (csproj estilo SDK + DLLs en `worker/ref/`,
+  atribución MIT en NOTICE.md). Suite: 72 tests.
 - 2026-12-24: `TiaPortalV21Dir` con valor por defecto en el csproj (V21
   estándar + fallback V21.1, esquema de `Directory.Build.props:3-7` de
   tia-portal-mcp) y target `ValidateTiaOpennessReferences` que falla con

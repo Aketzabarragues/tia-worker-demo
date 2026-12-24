@@ -47,6 +47,12 @@ python3 -m pytest -q
 ruff check .
 ```
 
+## Repo y cerebro del proyecto
+
+- Remoto: https://github.com/Aketzabarragues/tia-worker-demo.git (rama `main`).
+- Cerebro del proyecto: `.operator-shared/` (publicado con el repo) y
+  `.operator/` (privado, no se publica): índices y specs de contratos.
+
 ## Límites
 
 - El worker C# COMPILA aquí contra stubs de referencia (`dotnet build worker

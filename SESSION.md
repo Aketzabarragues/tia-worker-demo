@@ -6,10 +6,15 @@ Demo desechable (`tia-worker-demo`): app Python con TUI que delega todo lo
 de TIA Portal en un worker C# (.NET Framework 4.8, Openness V21) por
 stdin/stdout con una línea JSON por mensaje. Experimento para medir
 viabilidad; NO producto. Esta máquina es Linux: sin TIA Portal, sin Windows.
-Desde el commit `19dcc16` el worker COMPILA en Linux contra los stubs de
-referencia (SDK .NET 10 + stubs V21); se EJECUTA sólo en Windows. Estado
-tras la ronda de fixes de la segunda auditoría (`oracle`): 4 fallos reales
-corregidos + mejoras (commits `0052ef9`..`b815f65`, 2026-12-24).
+El worker COMPILA en Linux contra los stubs de referencia (SDK .NET 10 +
+stubs V21); se EJECUTA sólo en Windows.
+
+Estado: repo PUBLICADO en GitHub (https://github.com/Aketzabarragues/tia-worker-demo.git,
+rama `main`, publicación inicial `ee695aa`); CHANGELOG con la versión 0.1.0.
+Cerebro Operator inicializado: `.operator-shared/` (publicado: instrucciones,
+catálogo, índice) y `.operator/` (privado, gitignoreado): índice completo +
+6 specs (protocolo, escritura protegida, compilar vs funcionar, frontera
+stub↔API real, resolvedor Siemens, paquetes NuGet).
 
 ## 2) Cambios realizados
 
@@ -52,6 +57,14 @@ corregidos + mejoras (commits `0052ef9`..`b815f65`, 2026-12-24).
     con `carpeta` vacía → `parametros_invalidos`; citas Core.cs corregidas
     (Name :31, AccessMode :32).
   - Cierre: README, SESSION y CHANGELOG.
+- Publicación inicial (2026-12-24): repo en GitHub
+  (`Aketzabarragues/tia-worker-demo`, rama `main`, HEAD de publicación
+  `ee695aa`); CHANGELOG promovido a la versión 0.1.0; README con el remoto
+  y el cerebro del proyecto.
+- Cerebro Operator inicializado (2026-12-24): `.operator-shared/` publicado
+  (instrucciones, catálogo, índice) y `.operator/` privado (gitignoreado):
+  índice completo y 6 specs en `specs/`; `.gitignore` ignora `.operator/`
+  y NO ignora `.operator-shared/`.
 
 ## 3) Decisiones técnicas
 
@@ -97,5 +110,3 @@ corregidos + mejoras (commits `0052ef9`..`b815f65`, 2026-12-24).
   `GetAttributeInfos` (C11/C15); la degradación por versión discordante.
 - Validar arranque del exe en Windows (`Exec format error` en Linux: no hay
   mono; el exe es net48).
-- Inicializar el cerebro del proyecto: no existe `.operator/` (ejecutar
-  `/operator:project-init`).
