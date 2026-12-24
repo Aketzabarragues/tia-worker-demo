@@ -17,3 +17,6 @@ build/
 # Worker C# (salidas de build en Windows)
 worker/bin/
 worker/obj/
+
+# Cerebro Operator: la partición privada NO se publica; .operator-shared/ SÍ
+.operator/

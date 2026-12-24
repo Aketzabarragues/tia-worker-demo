@@ -1,0 +1,86 @@
+---
+description: Mapa publicable del repo tia-worker-demo (todos los paths commiteados), sin detalles privados de la máquina de desarrollo.
+read_if: Antes de explorar el repo o buscar un fichero.
+---
+
+# Shared Project Index
+
+## Architecture
+
+- Demo desechable: TUI Python delega TIA Portal en un worker C# (Openness
+  V21, net48) por stdin/stdout, una línea JSON por mensaje. Fuente única del
+  protocolo: `docs/PROTOCOLO.md`.
+- El worker compila en Linux contra los stubs de `worker/ref/` (MIT,
+  NOTICE.md) y sólo se ejecuta en Windows con TIA Portal V21. Lo no
+  verificado: `docs/NO_VERIFICADO.md`.
+- El cerebro del proyecto publicado vive en `.operator-shared/` (esta
+  partición: instrucciones, catálogo e índice).
+
+## Project Index
+
+- `README.md` — Uso del demo (fake/real), pruebas, límites, remoto y cerebro.
+- `NOTICE.md` — Atribución MIT de totally-integrated-claude y tia-portal-mcp.
+- `SESSION.md` — Estado de sesión: objetivo, cambios, decisiones, pendientes.
+- `CHANGELOG.md` — Keep a Changelog: 0.1.0 publicada y sin publicar.
+- `.gitignore` — Python, build, `worker/bin|obj`, cerebro privado.
+- `global.json` — SDK .NET fijado para compilar el worker en Linux.
+
+### `python/` — Cliente, protocolo, worker falso y TUI (sólo biblioteca estándar)
+
+- `pyproject.toml` — Paquete `demo-app` 0.1.0; pytest y ruff como dev.
+- `demo_app/__init__.py` — Metadatos del paquete.
+- `demo_app/protocolo.py` — `VERSION`, operaciones y tipos de error (espejo
+  de `worker/Protocolo.cs`).
+- `demo_app/cliente.py` — Cliente serializado (lock), timeout por operación,
+  mata-y-relanza, cierre limpio de stdin.
+- `demo_app/fake_worker.py` — Worker falso con el mismo protocolo y contrato
+  de errores; `--simular-fallo-silencioso` para demostrar la detección.
+- `demo_app/tui.py` — TUI numerada; lanza el worker real o el falso con
+  `--permitir-escritura --permitir-crear`.
+- `tests/` — Suite pytest.
+  - `test_protocolo.py` — Serialización y tipos de error.
+  - `test_cliente.py` — Timeout, muerte del worker, cierre.
+  - `test_fake_worker.py` — Comportamiento del fake y su contrato de errores.
+  - `test_contrato.py` — Casos C1..C15 contra el fake; ata los tipos de error
+    a `worker/Protocolo.cs`.
+
+### `worker/` — Worker C# Openness V21 (net48, estilo SDK)
+
+- `TiaWorker.csproj` — Stubs vs API real (`UseTiaPortalReferenceStubs`,
+  `TiaPortalV21Dir` con default V21/V21.1), Newtonsoft.Json 13.0.3,
+  ReferenceAssemblies 1.0.3, target `ValidateTiaOpennessReferences`.
+- `Program.cs` — Ciclo de vida: AssemblyResolve como primera instrucción de
+  `Main`, bucle en `EjecutarBucle` `[NoInlining]`, rollback en stdin
+  cerrado / `ProcessExit` / `CancelKeyPress`; fallo fatal → stderr ≠ JSON.
+- `Protocolo.cs` — Serialización Newtonsoft (camelCase, ignorar nulos) y
+  tipos de error (espejo de `demo_app/protocolo.py`).
+- `Resolucion.cs` — Resolvedores `propio` (registro `INSTALLPATH` + fallback
+  de ruta) y `siemens` (placeholder defensivo;
+  `resolvedor_no_disponible` si no determina la API).
+- `Operaciones/OperacionBase.cs` — Despacho de operaciones, contexto y
+  transacciones.
+- `Operaciones/ContextoTia.cs` — Portal, conexión, `LiberarPortal` /
+  `LiberarTodo`.
+- `Operaciones/LecturaOperaciones.cs` — ping, portales, conectar,
+  proyecto_info, listados, exportar_bloque, dormir.
+- `Operaciones/EscrituraOperaciones.cs` — Transacciones, cambiar_propiedad
+  (Name/Number, SetAttribute + rollback), crear_proyecto (portal headless).
+- `ref/Siemens.Engineering.Base.dll`, `ref/Siemens.Engineering.Step7.dll` —
+  Stubs binarios V21 (21.0.0.0) copiados de la referencia MIT; versionados:
+  son la base de la compilación en Linux.
+
+### `docs/` — Contratos y verificación
+
+- `PROTOCOLO.md` — Fuente única del protocolo: mensajes, 15 operaciones,
+  esquema de errores, casos de contrato C1..C15.
+- `PRUEBAS_WINDOWS.md` — Checklist de pruebas en Windows con TIA V21.
+- `RESULTADOS.md` — Plantilla EN BLANCO para anotar resultados.
+- `NO_VERIFICADO.md` — Lista honesta de lo no verificado en Linux.
+
+### `scripts/` — Windows
+
+- `build_windows.ps1` — Detecta TIA (registro `INSTALLPATH` + rutas por
+  defecto), compila contra la API real y falla si TIA no está; empaquetado
+  PyInstaller.
+- `coexistencia.py` — Prueba opcional de coexistencia con
+  `siemens_tia_scripting` (sólo Windows; degrada con mensaje claro).
