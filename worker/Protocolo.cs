@@ -1,13 +1,22 @@
 // Wire protocol del worker: una línea JSON por mensaje, UTF-8.
 //
-// Opciones JSON citadas del informe 01_patrones_openness.md sección 6:
-// WorkerJson.cs:19-38 (PropertyNamingPolicy = CamelCase,
-// PropertyNameCaseInsensitive = true, DefaultIgnoreCondition = WhenWritingNull).
+// Serialización con Newtonsoft.Json 13.0.3 (fijado). Opciones equivalentes a
+// las citadas del informe 01_patrones_openness.md sección 6
+// (WorkerJson.cs:19-38):
+//   - PropertyNamingPolicy = CamelCase → CamelCasePropertyNamesContractResolver:
+//     los miembros .NET se serializan en camelCase (id, ok, data, error, tipo,
+//     mensaje). Las CLAVES de diccionario NO se renombran (el contract
+//     resolver solo afecta a miembros), así que "listar_plcs",
+//     "valor_anterior", etc. se conservan tal cual.
+//   - DefaultIgnoreCondition = WhenWritingNull → NullValueHandling.Ignore.
+//   - PropertyNameCaseInsensitive = true → la deserialización de Newtonsoft
+//     ya es case-insensitive por defecto.
 // Bucle y serialización: OpennessWorker/Program.cs:48-62,137.
 using System;
 using System.Collections.Generic;
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using Newtonsoft.Json.Serialization;
 
 namespace TiaWorker
 {
@@ -32,11 +41,10 @@ namespace TiaWorker
         public const string CambiarPropiedad = "cambiar_propiedad";
         public const string CrearProyecto = "crear_proyecto";
 
-        public static readonly JsonSerializerOptions Opciones = new JsonSerializerOptions
+        public static readonly JsonSerializerSettings Opciones = new JsonSerializerSettings
         {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            PropertyNameCaseInsensitive = true,
-            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            ContractResolver = new CamelCasePropertyNamesContractResolver(),
+            NullValueHandling = NullValueHandling.Ignore,
         };
 
         public static Peticion DeserializarPeticion(string linea)
@@ -44,10 +52,12 @@ namespace TiaWorker
             Peticion peticion;
             try
             {
-                peticion = JsonSerializer.Deserialize<Peticion>(linea, Opciones);
+                peticion = JsonConvert.DeserializeObject<Peticion>(linea, Opciones);
             }
             catch (JsonException exc)
             {
+                // JsonException es la base de JsonReaderException (JSON
+                // mal formado) y JsonSerializationException (mapeo erróneo).
                 throw new ErrorWorkerExcepcion(TiposError.MensajeInvalido,
                     "JSON mal formado: " + exc.Message);
             }
@@ -63,14 +73,14 @@ namespace TiaWorker
             }
             if (peticion.Args == null)
             {
-                peticion.Args = new Dictionary<string, JsonElement>();
+                peticion.Args = new Dictionary<string, JToken>();
             }
             return peticion;
         }
 
         public static string SerializarRespuesta(Respuesta respuesta)
         {
-            return JsonSerializer.Serialize(respuesta, Opciones);
+            return JsonConvert.SerializeObject(respuesta, Opciones);
         }
     }
 
@@ -78,50 +88,63 @@ namespace TiaWorker
     {
         public int Id { get; set; }
         public string Op { get; set; } = string.Empty;
-        public Dictionary<string, JsonElement> Args { get; set; }
+        public Dictionary<string, JToken> Args { get; set; }
 
         public string TextoRequerido(string nombre)
         {
-            JsonElement elemento = Obtener(nombre);
-            if (elemento.ValueKind != JsonValueKind.String)
+            JToken elemento = Obtener(nombre);
+            if (elemento.Type != JTokenType.String)
             {
                 throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
                     "el argumento '" + nombre + "' debe ser una cadena");
             }
-            return elemento.GetString();
+            return elemento.Value<string>();
         }
 
         public int EnteroRequerido(string nombre)
         {
-            JsonElement elemento = Obtener(nombre);
-            if (elemento.ValueKind != JsonValueKind.Number || !elemento.TryGetInt32(out int valor))
+            JToken elemento = Obtener(nombre);
+            if (elemento.Type != JTokenType.Integer)
             {
                 throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
                     "el argumento '" + nombre + "' debe ser un entero");
             }
-            return valor;
+            try
+            {
+                return elemento.ToObject<int>();
+            }
+            catch (OverflowException)
+            {
+                throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                    "el argumento '" + nombre + "' es un entero fuera de rango");
+            }
         }
 
         public double NumeroRequerido(string nombre)
         {
-            JsonElement elemento = Obtener(nombre);
-            if (elemento.ValueKind != JsonValueKind.Number || !elemento.TryGetDouble(out double valor))
+            JToken elemento = Obtener(nombre);
+            if (elemento.Type != JTokenType.Integer && elemento.Type != JTokenType.Float)
             {
                 throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
                     "el argumento '" + nombre + "' debe ser un número");
             }
-            return valor;
+            return elemento.ToObject<double>();
         }
 
-        public JsonElement ElementoRequerido(string nombre)
+        public JToken ElementoRequerido(string nombre)
         {
             return Obtener(nombre);
         }
 
-        private JsonElement Obtener(string nombre)
+        private JToken Obtener(string nombre)
         {
-            if (Args != null && Args.TryGetValue(nombre, out JsonElement elemento))
+            if (Args != null && Args.TryGetValue(nombre, out JToken elemento))
             {
+                if (elemento == null || elemento.Type == JTokenType.Null)
+                {
+                    throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                        "el argumento '" + nombre + "' no puede ser nulo");
+                }
                 return elemento;
             }
             throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,

@@ -21,11 +21,14 @@ desarrollo (Linux, sin TIA Portal). Motivos literales donde aplique.
   posible que falle la compilación (sintaxis, namespaces o firmas) y habrá
   que corregirlo en Windows en el primer `msbuild` (checklist:
   `docs/PRUEBAS_WINDOWS.md`, punto 0).
-- **Restore de NuGet NO ejecutado**: los `PackageReference` del csproj
-  (`System.Text.Json`, `Siemens.Collaboration.Net.TiaPortal.Packages.Openness`
-  21.x, `Siemens.Collaboration.Net.TiaPortal.Openness.Resolver` 2.x) no se
-  restauraron ni resolvieron aquí; las versiones flotantes (`8.*`, `21.*`,
-  `2.*`) hay que validarlas en Windows.
+- **Restore de NuGet**: SÍ ejecutado en este entorno para
+  `Microsoft.NETFramework.ReferenceAssemblies` 1.0.3 y `Newtonsoft.Json`
+  13.0.3 (ambas versiones fijadas). Los `PackageReference` de Siemens
+  (`Siemens.Collaboration.Net.TiaPortal.Packages.Openness` 21.x,
+  `Siemens.Collaboration.Net.TiaPortal.Openness.Resolver` 2.x) se
+  QUITARON del csproj (habrían duplicado tipos con las referencias por
+  HintPath, CS0433): el modo Siemens del resolvedor exige re-añadirlos y
+  restaurarlos en Windows; sin verificar aquí.
 
 ## Namespaces y compilación (auditoría A)
 
@@ -42,10 +45,15 @@ desarrollo (Linux, sin TIA Portal). Motivos literales donde aplique.
   21.*`: riesgo de CS0433 (tipos duplicados en dos ensamblados) y MSB3277
   (conflicto de versiones) en el primer build. Sin verificar: el restore no
   se ejecutó aquí.
-- **`System.Text.Json` 8.\* en net48 sin `app.config`** con
-  `AutoGenerateBindingRedirects`: riesgo de `FileNotFoundException` en el
-  arranque de `TiaWorker.exe` (el binding redirect no se genera solo en un
-  csproj clásico sin App.config). Sin verificar.
+- **JSON del worker: Newtonsoft.Json 13.0.3 (fijado)** desde el commit de
+  refactor; DESVÍA del patrón de referencia, que usa System.Text.Json
+  (informe `01_patrones_openness.md:313`). El build en Linux SÍ genera
+  `TiaWorker.exe.config` con `AutoGenerateBindingRedirects` (csproj estilo
+  SDK): solo genera un redirect para `System.Runtime.CompilerServices.Unsafe`
+  (dependencia transitiva); Newtonsoft es versión única, no necesita
+  redirect. SIN VERIFICAR: el arranque real de `TiaWorker.exe` en Windows
+  (en esta Linux no hay mono; el intento literal falla con
+  `cannot execute binary file: Exec format error`, exit 126).
 - **`TiaPortalMode.WithoutUserInterface`** (usado por `crear_proyecto` para
   crear un portal headless; citado de SKILL.md:131,142-143) NO aparece en el
   enum del stub (Core.cs:248-251 solo declara `WithUserInterface = 1`):

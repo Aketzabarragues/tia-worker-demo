@@ -14,7 +14,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
-using System.Text.Json;
+using Newtonsoft.Json.Linq;
 using Siemens.Engineering;
 using Siemens.Engineering.SW;
 using Siemens.Engineering.SW.Blocks;
@@ -109,7 +109,7 @@ namespace TiaWorker.Operaciones
             string plc = peticion.TextoRequerido("plc");
             string bloque = peticion.TextoRequerido("bloque");
             string propiedad = peticion.TextoRequerido("propiedad");
-            JsonElement valor = peticion.ElementoRequerido("valor");
+            JToken valor = peticion.ElementoRequerido("valor");
             PlcSoftware software = PlcRequerido(plc);
             PlcBlock objetivo = BuscarBloque(software, bloque);
             if (objetivo == null)
@@ -265,30 +265,33 @@ namespace TiaWorker.Operaciones
 
         // Tipado del valor según lo que devuelve GetAttribute (string/bool/int/
         // double); sin valor previo, heurística por la forma del JSON recibido.
-        private static Type TipoDelAtributo(object actual, JsonElement valor)
+        private static Type TipoDelAtributo(object actual, JToken valor)
         {
             if (actual != null)
             {
                 return actual.GetType();
             }
-            if (valor.ValueKind == JsonValueKind.String)
+            if (valor.Type == JTokenType.String)
             {
                 return typeof(string);
             }
-            if (valor.ValueKind == JsonValueKind.True || valor.ValueKind == JsonValueKind.False)
+            if (valor.Type == JTokenType.Boolean)
             {
                 return typeof(bool);
             }
-            if (valor.ValueKind == JsonValueKind.Number)
+            if (valor.Type == JTokenType.Integer)
             {
-                int entero;
-                return valor.TryGetInt32(out entero) ? typeof(int) : typeof(double);
+                return typeof(int);
+            }
+            if (valor.Type == JTokenType.Float)
+            {
+                return typeof(double);
             }
             return null;
         }
 
-        // Convierte el JsonElement del valor al tipo del atributo destino.
-        private static object ConverterValor(JsonElement elemento, Type destino)
+        // Convierte el token JSON del valor al tipo del atributo destino.
+        private static object ConverterValor(JToken elemento, Type destino)
         {
             if (destino == null)
             {
@@ -300,41 +303,44 @@ namespace TiaWorker.Operaciones
             {
                 if (destino == typeof(string))
                 {
-                    return elemento.ValueKind == JsonValueKind.String
-                        ? elemento.GetString()
-                        : elemento.GetRawText();
+                    return elemento.Type == JTokenType.String
+                        ? elemento.Value<string>()
+                        : elemento.ToString();
                 }
                 if (destino == typeof(bool))
                 {
-                    return elemento.GetBoolean();
+                    return elemento.Value<bool>();
                 }
                 if (destino == typeof(int))
                 {
-                    int entero;
-                    if (!elemento.TryGetInt32(out entero))
+                    if (elemento.Type != JTokenType.Integer)
                     {
                         throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
                             "'valor' debe ser un entero para " + destino.Name);
                     }
-                    return entero;
+                    return elemento.ToObject<int>();
                 }
                 if (destino == typeof(long))
                 {
-                    long largo;
-                    if (!elemento.TryGetInt64(out largo))
+                    if (elemento.Type != JTokenType.Integer)
                     {
                         throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
                             "'valor' debe ser un entero largo para " + destino.Name);
                     }
-                    return largo;
+                    return elemento.ToObject<long>();
                 }
                 if (destino == typeof(double) || destino == typeof(float))
                 {
-                    return elemento.GetDouble();
+                    if (elemento.Type != JTokenType.Integer && elemento.Type != JTokenType.Float)
+                    {
+                        throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                            "'valor' debe ser un número para " + destino.Name);
+                    }
+                    return elemento.ToObject<double>();
                 }
                 if (destino.IsEnum)
                 {
-                    return Enum.Parse(destino, elemento.GetString(), true);
+                    return Enum.Parse(destino, elemento.ToString(), true);
                 }
             }
             catch (ErrorWorkerExcepcion)
@@ -343,7 +349,7 @@ namespace TiaWorker.Operaciones
             }
             catch (Exception)
             {
-                // Tipo incompatible con el JsonElement recibido.
+                // Tipo incompatible con el token recibido.
             }
             throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
                 "'valor' no es convertible a " + destino.Name);

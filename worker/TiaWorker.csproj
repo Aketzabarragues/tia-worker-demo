@@ -41,9 +41,12 @@
   <ItemGroup>
     <!-- Reference assemblies de .NET Framework 4.8 para compilar en Linux. -->
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="All" />
-    <!-- JSON del wire protocol: transitorio hasta el cambio a Newtonsoft.Json
-         (commit siguiente). Restore SÍ ejecutado en este entorno. -->
-    <PackageReference Include="System.Text.Json" Version="8.*" />
+    <!-- JSON del wire protocol: Newtonsoft.Json FIJADO en 13.0.3 por decisión
+         del encargo. DESVÍA del patrón de referencia (informe
+         01_patrones_openness.md:313: el worker de referencia usa
+         System.Text.Json); las opciones de serialización son equivalentes
+         (camelCase + ignorar nulos), ver worker/Protocolo.cs. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>
 
   <ItemGroup>
