@@ -16,6 +16,10 @@ build/
 # Excepción: artefactos publicados (binarios generados en Linux; notas en
 # artefactos/linux-64/NOTAS.md)
 !artefactos/**
+# Excepción: herramientas de compilación versionadas para Windows SIN SDK
+# (Roslyn net472 + reference assemblies net48; procedencia en
+# worker/tools/README.md, licencias en NOTICE.md)
+!worker/tools/**
 
 # Worker C# (salidas de build en Windows)
 worker/bin/
