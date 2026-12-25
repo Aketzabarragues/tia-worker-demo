@@ -23,10 +23,20 @@
     - Microsoft.NETFramework.ReferenceAssemblies permite compilar net48 en
       Linux sin Mono; es una diferencia deliberada frente a la referencia
       (allí el build asume Windows): docs/NO_VERIFICADO.md.
-    - Los PackageReference de Siemens (Openness 21.*, Openness.Resolver 2.*)
-      se QUITARON: duplicarían los tipos de las referencias por HintPath
-      (CS0433). El modo Siemens del resolvedor exige volver a añadirlos en
-      Windows: ver worker/Resolucion.cs y docs/NO_VERIFICADO.md.
+    - PackageReference Siemens.Collaboration.Net.TiaPortal.Packages.Openness
+      (21.0.1765349347, FIJADO): paquete build-only de Siemens que mete las
+      referencias Siemens.Engineering.* como <Reference> con
+      Private=$(SiemensEngineeringCopyLocal) (false por defecto). Su
+      targets/ReferenceSiemensEngineeringAssemblies.targets (copiado en
+      worker/ref/nuget/) decide el origen: SiemensEngineeringDirectory
+      tiene prioridad; si no, registro HKLM ...Openness\21.0\PublicAPI\...
+      y fallback TiaPortalLocation; si no, tools/ del paquete (NO existe en
+      esta versión) y si no nada (avisa LogSiemensEngineeringDirectory).
+      Aquí SIEMPRE se fija SiemensEngineeringDirectory = TiaOpennessReferenceDir
+      (worker/ref/ por defecto; la instalación real si
+      UseTiaPortalReferenceStubs=false), de modo que el paquete y las
+      referencias HintPath de este csproj apuntan a los MISMOS ficheros:
+      se puede compilar SIN TIA instalado.
     - WinCCUnified NO se referencia: el worker no usa tipos de WinCC.
   -->
 
@@ -52,6 +62,17 @@
     <UseTiaPortalReferenceStubs Condition=" '$(UseTiaPortalReferenceStubs)' == '' ">true</UseTiaPortalReferenceStubs>
     <TiaOpennessReferenceDir Condition=" '$(UseTiaPortalReferenceStubs)' == 'true' ">$(TiaOpennessStubReferenceDir)</TiaOpennessReferenceDir>
     <TiaOpennessReferenceDir Condition=" '$(UseTiaPortalReferenceStubs)' != 'true' ">$(TiaPortalV21Dir)</TiaOpennessReferenceDir>
+    <!-- Origen de las referencias del paquete Packages.Openness: el MISMO
+         directorio que TiaOpennessReferenceDir (worker/ref/ por defecto, la
+         instalación real de TIA si UseTiaPortalReferenceStubs=false). La
+         propiedad SiemensEngineeringDirectory tiene prioridad sobre registro
+         y TiaPortalLocation en el .targets del paquete (primer <Choose> de
+         ReferenceSiemensEngineeringAssemblies.targets, copiado en
+         worker/ref/nuget/), así que así el paquete referencia NUESTRAS DLLs
+         y se compila sin TIA instalado. Si el paquete y las referencias
+         HintPath apuntaran a directorios DISTINTOS habría tipos duplicados
+         (CS0433): por eso se atan al mismo directorio, no a \ref en crudo. -->
+    <SiemensEngineeringDirectory Condition=" '$(SiemensEngineeringDirectory)' == '' ">$(TiaOpennessReferenceDir)</SiemensEngineeringDirectory>
   </PropertyGroup>
 
   <ItemGroup>
@@ -63,6 +84,16 @@
          System.Text.Json); las opciones de serialización son equivalentes
          (camelCase + ignorar nulos), ver worker/Protocolo.cs. -->
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <!-- Paquete build-only de referencias Openness de Siemens AG (21.0.x):
+         versión FIJADA 21.0.1765349347 por decisión del encargo. Mete las
+         referencias Siemens.Engineering.* desde $(SiemensEngineeringDirectory)
+         con Private=$(SiemensEngineeringCopyLocal) (false por defecto = Copy
+         Local false: las DLLs de Openness NO se copian al output). Fuentes
+         citables copiadas en worker/ref/nuget/ (README_Packages.Openness.md,
+         ReferenceSiemensEngineeringAssemblies.targets, LICENSE_NuGet.org.md).
+         Repo del paquete:
+         https://github.com/tia-portal-applications/tia-portal-openness-packages -->
+    <PackageReference Include="Siemens.Collaboration.Net.TiaPortal.Packages.Openness" Version="21.0.1765349347" />
   </ItemGroup>
 
   <ItemGroup>

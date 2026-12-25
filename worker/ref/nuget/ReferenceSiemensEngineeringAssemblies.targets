@@ -1,0 +1,63 @@
+<Project>
+
+	<PropertyGroup>
+		<TrimmedMsBuildThisFileDirectory>$(MsBuildThisFileDirectory.Trim('\').Trim('/'))</TrimmedMsBuildThisFileDirectory>
+		<OpennessPackagesVersionDirectory>$([System.IO.Directory]::GetParent('$(TrimmedMsBuildThisFileDirectory)').Name.Replace('$(OpennessPackageName).', ''))</OpennessPackagesVersionDirectory>
+		<OpennessBuildPackageMajorVersion Condition="'$(OpennessBuildPackageMajorVersion)' == ''">$(OpennessPackagesVersionDirectory.Split('.')[0])</OpennessBuildPackageMajorVersion>
+		<OpennessBuildPackageMinorVersion Condition="'$(OpennessBuildPackageMinorVersion)' == ''">$(OpennessPackagesVersionDirectory.Split('.')[1])</OpennessBuildPackageMinorVersion>
+		<OpennessBuildPackageToolsDirectory>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\tools'))</OpennessBuildPackageToolsDirectory>
+		<SiemensEngineeringCopyLocal Condition="'$(SiemensEngineeringCopyLocal)' == ''">false</SiemensEngineeringCopyLocal>
+	</PropertyGroup>
+
+	<Choose>
+
+		<When Condition="'$(SiemensEngineeringDirectory)' == ''">
+			<PropertyGroup>
+				<!-- If TiaPortalLocation is already set and exists, use it directly -->
+				<SiemensEngineeringPath Condition="'$(SiemensEngineeringPath)' == '' AND ('$(TiaPortalLocation)' == '' OR Exists('$(TiaPortalLocation)') != 'true')">$([MSBuild]::GetRegistryValueFromView(`HKEY_LOCAL_MACHINE\SOFTWARE\Siemens\Automation\Openness\$(OpennessBuildPackageMajorVersion).$(OpennessBuildPackageMinorVersion)\PublicAPI\$(OpennessBuildPackageMajorVersion).$(OpennessBuildPackageMinorVersion).0.0\net48`, `Siemens.Engineering.Base`, `C:\Program Files\Siemens\Automation\Portal V$(OpennessBuildPackageMajorVersion)\PublicAPI\V$(OpennessBuildPackageMajorVersion)\net48\Siemens.Engineering.Base.dll`, RegistryView.Registry64, RegistryView.Registry32))</SiemensEngineeringPath>
+				<TiaPortalLocation Condition="'$(TiaPortalLocation)' == '' AND Exists('$(SiemensEngineeringPath)') == 'true'">$([System.IO.Path]::GetFullPath('$(SiemensEngineeringPath)\..\..\..\..'))</TiaPortalLocation>
+				<SiemensEngineeringDirectory Condition="'$(TiaPortalLocation)' != '' AND Exists('$(TiaPortalLocation)') == 'true'">$(TiaPortalLocation)\PublicAPI\V$(OpennessBuildPackageMajorVersion)\net48</SiemensEngineeringDirectory>
+				<ResolveOpennessReferencesFrom Condition="Exists('$(SiemensEngineeringDirectory)') == 'true'">TiaPortalLocation</ResolveOpennessReferencesFrom>
+			</PropertyGroup>
+		</When>
+	</Choose>
+
+	<Choose>
+		<When Condition="Exists('$(SiemensEngineeringDirectory)') != 'true' AND Exists('$(OpennessBuildPackageToolsDirectory)') == 'true'">
+			<PropertyGroup>
+				<ResolveOpennessReferencesFrom>Package</ResolveOpennessReferencesFrom>
+			</PropertyGroup>
+		</When>
+	</Choose>
+
+	<Choose>
+		<When Condition="'$(ResolveOpennessReferencesFrom)' == 'Package'">
+			<ItemGroup>
+				<SiemensEngineeringFileWithWildcard Include="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\tools'))\*.dll" />
+			</ItemGroup>
+		</When>
+		<Otherwise>
+			<ItemGroup>
+				<SiemensEngineeringFileWithWildcard Include="$(SiemensEngineeringDirectory)\*.dll" />
+			</ItemGroup>
+		</Otherwise>
+	</Choose>
+
+	<ItemGroup>
+		<SiemensEngineeringFile Include="@(SiemensEngineeringFileWithWildcard)" FullDllPath="$([System.IO.Path]::GetFullPath('%(Identity)'))" />
+		<Reference Condition="Exists(@(SiemensEngineeringFile->'%(FullDllPath)')) == 'true'" Include="@(SiemensEngineeringFile->'%(FullDllPath)')" >
+			<Private>$(SiemensEngineeringCopyLocal)</Private>
+		</Reference>
+	</ItemGroup>
+
+	<Target Name="LogSiemensEngineeringDirectory" BeforeTargets="BeforeResolveReferences">
+		<PropertyGroup>
+			<DefineTiaPortalLocationText>Define property 'TiaPortalLocation' to resolve references from a local directory.</DefineTiaPortalLocationText>
+		</PropertyGroup>
+		<Message Importance="high" Condition="Exists('$(SiemensEngineeringDirectory)') != 'true' AND '$(SiemensEngineeringDirectory)' == '' AND '$(TiaPortalLocation)' != ''" Text="TiaPortalLocation ('$(TiaPortalLocation)') could not be found and unable to locate TIA Portal installation from registry!" />
+		<Message Importance="high" Condition="Exists('$(SiemensEngineeringDirectory)') != 'true' AND '$(SiemensEngineeringDirectory)' == '' AND '$(TiaPortalLocation)' == ''" Text="Unable to locate TIA Portal installation from registry. $(DefineTiaPortalLocationText)" />
+		<Message Importance="high" Condition="Exists('$(SiemensEngineeringDirectory)') != 'true' AND '$(SiemensEngineeringDirectory)' != ''" Text="Unable to locate Siemens.Engineering assemblies at $(SiemensEngineeringDirectory). $(DefineTiaPortalLocationText)" />
+		<Message Importance="high" Condition="Exists('$(SiemensEngineeringDirectory)') == 'true'" Text="Resolve Siemens.Engineering assemblies for TIA Portal V$(OpennessBuildPackageMajorVersion).$(OpennessBuildPackageMinorVersion) from $(SiemensEngineeringDirectory)" />
+	</Target>
+
+</Project>
