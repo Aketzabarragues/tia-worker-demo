@@ -7,11 +7,43 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Added
 
+- 2026-12-25: Compilación del worker SIN TIA Portal instalado: paquete
+  NuGet `Siemens.Collaboration.Net.TiaPortal.Packages.Openness` 21.0.1765349347
+  (fijado) con `SiemensEngineeringDirectory` apuntando a `worker/ref/`
+  (prioridad del `.targets` del paquete sobre registro y `TiaPortalLocation`);
+  sin CS0433 (paquete y referencias HintPath al mismo directorio). Fuentes
+  citables del paquete en `worker/ref/nuget/` (`.targets`, READMEs,
+  `LICENSE_NuGet.org.md`).
+- 2026-12-25: Modo `--resolver=siemens` con la API REAL del paquete
+  `Siemens.Collaboration.Net.TiaPortal.Openness.Resolver` 2.0.1765367256
+  (fijado): `Api.Global.Openness().Initialize()` (literal del README oficial;
+  firmas y summaries citados del XML doc del paquete, copiado a
+  `worker/ref/nuget/`). El modo `propio` se mantiene; si `Initialize()`
+  falla se degrada con `resolvedor_no_disponible` (contrato existente).
+  El modo siemens NO se ha ejecutado (sin Windows ni TIA aquí).
 - 2026-12-24: Cerebro Operator inicializado: `.operator-shared/` publicado
   (instrucciones, catálogo e índice) y `.operator/` privado (gitignoreado):
   índice completo del proyecto + 6 specs de contratos (protocolo, escritura
   protegida, compilar vs funcionar, frontera stub↔API real, resolvedor
   Siemens, paquetes NuGet). SESSION, CHANGELOG y README actualizados.
+
+### Changed
+
+- 2026-12-25: `scripts/build_windows.ps1` ya NO exige TIA: por defecto
+  compila contra las referencias de `worker/ref/` (aviso explícito de que no
+  es operable contra un TIA real); nuevo switch `-ContraTiaReal` para compilar
+  contra la instalación real (falla claro si TIA no está). Codificación
+  arreglada: UTF-8 CON BOM + `[Console]::OutputEncoding` UTF-8 (antes los
+  acentos se veían rotos: "encontrÃ³"). La verificación de `dist` filtra solo
+  `Siemens.Engineering.*`; las DLLs del resolvedor `Siemens.Collaboration.Net.*`
+  se esperan en el output (runtime de `--resolver=siemens`).
+- 2026-12-25: README con las TRES vías de compilación (sin TIA / contra TIA
+  real / exe contra referencias en otra máquina con TIA, con los límites
+  honestos de esta última: identidad de ensamblado fuerte de las referencias
+  sin verificar). `docs/PRUEBAS_WINDOWS.md`: punto 0 pasa a "compilar SIN
+  TIA" + 0b "compilar contra TIA real"; puntos 1, 8 y 9 alineados.
+  `docs/NO_VERIFICADO.md` y `NOTICE.md` actualizados (atribución de los
+  paquetes de Siemens AG, licencia Royalty-free).
 
 ## [0.1.0] - 2026-12-24
 

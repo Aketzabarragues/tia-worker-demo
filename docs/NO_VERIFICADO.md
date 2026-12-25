@@ -5,16 +5,20 @@ desarrollo (Linux, sin TIA Portal). Motivos literales donde aplique.
 
 ## Qué SÍ está verificado (y qué no equivale a "funciona")
 
-- **El worker C# COMPILA en Linux contra los stubs de referencia**: csproj
-  estilo SDK (net48) + `Microsoft.NETFramework.ReferenceAssemblies` 1.0.3 +
-  stubs copiados a `worker/ref/` (atribución MIT en NOTICE.md). Comando y
+- **El worker C# COMPILA en Linux contra las referencias de `worker/ref/`**:
+  csproj estilo SDK (net48) + `Microsoft.NETFramework.ReferenceAssemblies`
+  1.0.3 + DLLs copiadas a `worker/ref/` (atribución MIT en NOTICE.md) +
+  paquete NuGet `Siemens.Collaboration.Net.TiaPortal.Packages.Openness`
+  21.0.1765349347 (build-only, de Siemens AG) con
+  `SiemensEngineeringDirectory` apuntando a ese mismo directorio. Comando y
   salida literal (SDK .NET 10.0.405, `global.json` con rollForward
   `latestFeature`):
 
   ```text
   $ dotnet build worker -c Release
     Determining projects to restore...
-    All projects are up-to-date for restore.
+    Restored /root/proyectos/tia-worker-demo/worker/TiaWorker.csproj (in 262 ms).
+    Resolve Siemens.Engineering assemblies for TIA Portal V21.0 from /root/proyectos/tia-worker-demo/worker/ref
     Referencias Openness: /root/proyectos/tia-worker-demo/worker/ref (UseTiaPortalReferenceStubs=true)
     TiaWorker -> /root/proyectos/tia-worker-demo/worker/bin/Release/net48/TiaWorker.exe
 
@@ -22,20 +26,33 @@ desarrollo (Linux, sin TIA Portal). Motivos literales donde aplique.
       0 Warning(s)
       0 Error(s)
 
-  Time Elapsed 00:00:00.81
+  Time Elapsed 00:00:01.32
   ```
 
-- **El build contra la API real FALLA con mensaje claro cuando TIA no está**:
+  La línea "Resolve Siemens.Engineering assemblies ... from .../worker/ref"
+  la emite el target `LogSiemensEngineeringDirectory` del paquete
+  (copiado a `worker/ref/nuget/`): demuestra que el paquete referenció
+  NUESTRAS DLLs y que el build compila SIN TIA instalado. El paquete
+  `Siemens.Collaboration.Net.TiaPortal.Openness.Resolver` 2.0.1765367256
+  también restaura aquí y trae sus DLLs de runtime
+  (`Siemens.Collaboration.Net.*`) al output; NINGUNA DLL de la API de
+  Openness (`Siemens.Engineering.*`) se copia (Copy Local=false).
+
+- **Build contra la API real que FALLA con mensaje claro cuando TIA no está**:
   el csproj define `TiaPortalV21Dir` con valor por defecto (ruta V21 estándar
   + fallback V21.1, esquema de `Directory.Build.props:3-7` de tia-portal-mcp)
   y el target `ValidateTiaOpennessReferences` comprueba las DLLs antes de
   resolver. En Linux (sin TIA) la detección automática `Exists(...)` queda en
-  false y se siguen usando los stubs; forzar la API real falla así:
+  false y se siguen usando las referencias de `worker/ref/`; forzar la API
+  real falla así (además el paquete avisa por su cuenta, línea
+  "Unable to locate Siemens.Engineering assemblies at ..."):
 
   ```text
   $ dotnet build worker -c Release -p:UseTiaPortalReferenceStubs=false
   ...
-  error : No se encontraron las DLLs de referencia de TIA Portal Openness en
+    Unable to locate Siemens.Engineering assemblies at C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48. Define property 'TiaPortalLocation' to resolve references from a local directory.
+    Referencias Openness: C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48 (UseTiaPortalReferenceStubs=false)
+  ... error : No se encontraron las DLLs de referencia de TIA Portal Openness en
   'C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48'. ...
   ```
 
@@ -53,16 +70,17 @@ desarrollo (Linux, sin TIA Portal). Motivos literales donde aplique.
   ```
 
   (exit 126; `which mono` → vacío).
-- La suite de pytest (72 tests) SÍ pasa en este entorno contra el worker
+- La suite de pytest (73 tests) SÍ pasa en este entorno contra el worker
   FALSO: lo verificado es solo el comportamiento del cliente/protocolo/falso
   en Linux.
 - Restore de NuGet ejecutado aquí para `Microsoft.NETFramework.ReferenceAssemblies`
-  1.0.3 y `Newtonsoft.Json` 13.0.3 (versiones fijadas). Los
-  `PackageReference` de Siemens (`Siemens.Collaboration.Net.TiaPortal.Packages.Openness`
-  21.x, `Siemens.Collaboration.Net.TiaPortal.Openness.Resolver` 2.x) se
-  QUITARON del csproj (habrían duplicado tipos con las referencias por
-  HintPath, CS0433): el modo Siemens del resolvedor exige re-añadirlos y
-  restaurarlos en Windows; sin verificar aquí.
+  1.0.3, `Newtonsoft.Json` 13.0.3 y los dos paquetes de Siemens
+  (`Siemens.Collaboration.Net.TiaPortal.Packages.Openness` 21.0.1765349347 y
+  `Siemens.Collaboration.Net.TiaPortal.Openness.Resolver` 2.0.1765367256,
+  versiones fijadas por encargo). SIN VERIFICAR: el restore y el build en
+  Windows (no hay Windows aquí); en Linux el build con los paquetes está
+  verde (0 errores, 0 warnings, sin CS0433: paquete y referencias HintPath
+  apuntan al MISMO directorio).
 
 ## Diferencias deliberadas frente al proyecto de referencia
 
@@ -151,12 +169,27 @@ ejecución, responde el tipo de error `api_no_verificada`. Estos son los casos:
   rollback, o `fallo_silencioso` por releer). Los `AccessMode` reales de
   `GetAttributeInfos` (mapeo propio del demo en `listar_atributos`,
   Core.cs:22-27) tampoco se verificaron.
-- **API del paquete `Openness.Resolver` NO descubierta**: no aparece en las
-  referencias clonadas (informe `01_patrones_openness.md`, sección 7: 0
-  resultados). El modo `--resolver=siemens` de `worker/Resolucion.cs` es
-  defensivo (reflexión por nombre de tipo) y responde
-  `resolvedor_no_disponible` si no puede determinarla; los nombres candidatos
-  de tipo de setup son conjeturas, NO API verificada.
+- **API del paquete `Openness.Resolver` DESCUBIERTA, pero SIN EJECUTAR**: la
+  API real está documentada en el XML doc del paquete y en su README (copias
+  citables en `worker/ref/nuget/`): `Siemens.Collaboration.Net.Api.Global`
+  (paquete transitivo `Siemens.Collaboration.Net`, "Gets the access to global
+  information"), extensión `GlobalExtensions.Openness(IGlobal)` →
+  `IOpennessMarker` ("Gets access to operating system related methods") y
+  `OpennessMarkerExtensions.Initialize(...)` ("Initializes openness and
+  attaches to the assembly resolve event"). El modo `--resolver=siemens` de
+  `worker/Resolucion.cs` llama el literal del README oficial
+  `Api.Global.Openness().Initialize()` y degrada con
+  `resolvedor_no_disponible` si lanza. SIN VERIFICAR: (1) que `Initialize()`
+  sin argumentos compile/ejecute en Windows con la sobrecarga y los valores
+  por defecto reales del paquete (en Linux solo se verificó la COMPILACIÓN);
+  (2) el comportamiento runtime del resolvedor (registro, procesos,
+  `TiaPortalLocation`, resolución V21→V21.1: documentado por Siemens en su
+  README, no probado aquí); (3) el orden REAL de enganche del AssemblyResolve
+  por el paquete frente al JIT de `Main`/`EjecutarBucle` en Windows; (4) la
+  identidad de ensamblado fuerte de las DLLs de `worker/ref/` (snk del
+  proyecto de referencia) frente a las DLLs reales de Siemens: si difiere,
+  un exe compilado contra referencias NO podría cargar las DLLs reales en
+  net48 (vía c del README).
 
 ## Rutas de API verificadas contra stubs, sin ejecutar
 
@@ -204,16 +237,23 @@ ejecución, responde el tipo de error `api_no_verificada`. Estos son los casos:
 
 ## Scripts de Windows
 
-- `scripts/build_windows.ps1` (PowerShell) NO se ejecutó aquí (Linux).
-  Compila contra la API REAL (`-p:UseTiaPortalReferenceStubs=false` +
-  `TiaPortalV21Dir` detectado por registro/rutas por defecto) y FALLA si no
-  encuentra TIA Portal V21/V21.1: nunca empaqueta contra los stubs en
-  silencio. Las rutas de salida se actualizaron al layout estilo SDK
-  (`worker\bin\$Configuration\net48\`), pero la lógica de detección del
-  registro, el fallback msbuild/dotnet y el empaquetado PyInstaller
-  (`demo.exe`) no están probados (tampoco se verificó la sintaxis del script:
-  no hay pwsh en esta máquina). PyInstaller 6.22.3 existe en esta máquina
-  Linux pero no puede cross-compilar a Windows.
+- `scripts/build_windows.ps1` (PowerShell) NO se ejecutó aquí (Linux; sin pwsh
+  ni siquiera para validar la sintaxis). Comportamiento ACTUAL: por defecto
+  compila contra las referencias de `worker/ref/` (SIN TIA instalado) y avisa
+  explícitamente de que NO es operable contra un TIA real; con
+  `-ContraTiaReal` detecta la instalación real (registro `INSTALLPATH` +
+  rutas por defecto, lógica previa) y compila con
+  `-p:UseTiaPortalReferenceStubs=false -p:TiaPortalV21Dir=...`, fallando con
+  mensaje claro si TIA no está. La verificación de `dist` filtra SOLO
+  `Siemens.Engineering.*` (las DLLs de la API de Openness no deben ir
+  empaquetadas); las DLLs del resolvedor `Siemens.Collaboration.Net.*` SÍ se
+  esperan en el output (dependencias de runtime de `--resolver=siemens`).
+  Codificación: el fichero es UTF-8 CON BOM (sin BOM, Windows PowerShell 5.1
+  lo lee como ANSI y rompía los acentos: "encontrÃ³") y fija
+  `[Console]::OutputEncoding` a UTF-8 al inicio; la corrección NO se probó en
+  Windows. El fallback msbuild/dotnet y el empaquetado PyInstaller (`demo.exe`)
+  tampoco están probados. PyInstaller 6.22.3 existe en esta máquina Linux pero
+  no puede cross-compilar a Windows.
 - `scripts/coexistencia.py` NO se ejecutó aquí: la rueda
   `siemens_tia_scripting` no está instalada y TIA no existe en Linux. La
   degradación por ausencia de la rueda se prueba parcialmente (mensaje),

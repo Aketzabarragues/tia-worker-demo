@@ -37,7 +37,63 @@ python3 -m demo_app.tui --worker "C:\ruta\a\TiaWorker.exe" --resolver=propio
 El worker real requiere Windows + TIA Portal V21 + `Siemens.Engineering`.
 Esta máquina es Linux: nada de eso existe aquí. Ver
 [`docs/NO_VERIFICADO.md`](docs/NO_VERIFICADO.md) para la lista honesta de lo
-no verificado.
+no verificado. `--resolver=siemens` usa la API real del paquete NuGet
+`Siemens.Collaboration.Net.TiaPortal.Openness.Resolver` (`Api.Global.
+Openness().Initialize()`); su ejecución en runtime NO está verificada aquí.
+
+## Tres vías de compilación del worker
+
+### (a) Compilar y probar SIN TIA Portal (Linux o Windows) — la vía por defecto
+
+```sh
+dotnet build worker -c Release
+```
+
+El csproj usa las referencias de `worker/ref/` (DLLs de compilación de la API
+Openness V21 21.0.0.0, del proyecto MIT tia-portal-mcp; NOTICE.md) y el
+paquete NuGet `Siemens.Collaboration.Net.TiaPortal.Packages.Openness` (versión
+fijada 21.0.1765349347) las referencia vía `SiemensEngineeringDirectory`
+(fuentes citables del paquete en `worker/ref/nuget/`). NO hace falta TIA
+instalado. Sirve para probar la TUI y el protocolo: con `--fake` (worker
+falso) o con el worker compilado, que en una máquina SIN TIA no podrá abrir
+ningún portal. NO es operable contra un TIA real de forma fiable (ver vía c).
+
+### (b) Ejecutar contra un TIA REAL
+
+Hace falta una máquina con TIA Portal V21/V21.1 (la API y el runtime). Compila
+contra la instalación real para garantizar que las firmas coinciden con la DLL
+que se cargará en runtime:
+
+```powershell
+.\scripts\build_windows.ps1 -ContraTiaReal
+# o a mano:
+dotnet build worker -c Release -p:UseTiaPortalReferenceStubs=false `
+  -p:TiaPortalV21Dir="C:\ruta\a\PublicAPI\V21\net48"
+```
+
+Sin `-p:` el csproj ya detecta la instalación (`Exists(...)` sobre las rutas
+V21/V21.1 por defecto) y compila contra la API real automáticamente.
+
+### (c) Llevar el worker compilado contra referencias a OTRA máquina con TIA real
+
+El resolvedor del paquete `Siemens.Collaboration.Net.TiaPortal.Openness.
+Resolver` busca las DLLs de Openness en runtime en el registro, en los
+procesos en ejecución y en la variable de entorno `TiaPortalLocation` (README
+oficial del paquete, copiado a `worker/ref/nuget/README_Openness.Resolver.md`);
+compilado contra V21 resuelve también V21.1 en runtime. EL RESOLVEDOR SOLO
+RESUELVE EN RUNTIME: la compilación siempre necesita las referencias (vía a o
+b). OJO, con honestidad: ese comportamiento está DOCUMENTADO por Siemens pero
+NO verificado aquí (no hay Windows ni TIA), y dos cosas pueden romperlo:
+
+- La identidad de ensamblado fuerte de las DLLs de `worker/ref/` (firmadas
+  con el snk del proyecto de referencia) puede no coincidir con la de las DLLs
+  reales de Siemens; net48 es estricto con las identidades fuertes. SIN
+  VERIFICAR.
+- El modo `--resolver=propio` (el que usa `worker/ref/` por ruta de
+  instalación) depende de que la ruta exista en la máquina destino.
+
+La vía recomendada contra TIA real es (b): compilar contra la instalación
+real.
 
 ## Pruebas y lint
 
@@ -55,13 +111,20 @@ ruff check .
 
 ## Límites
 
-- El worker C# COMPILA aquí contra stubs de referencia (`dotnet build worker
-  -c Release`); NO se ejecuta (net48 sin mono; sin TIA Portal): ver
-  `docs/NO_VERIFICADO.md`.
-- `scripts/build_windows.ps1` compila contra la API REAL de Openness: REQUIERE
-  TIA Portal V21/V21.1 instalado (detección por registro `INSTALLPATH` +
-  rutas por defecto) y FALLA si no lo encuentra — nunca empaqueta contra los
-  stubs en silencio.
+- El worker C# COMPILA aquí contra referencias de `worker/ref/` (`dotnet build
+  worker -c Release`, vía a de arriba); NO se ejecuta (net48 sin mono; sin TIA
+  Portal): ver `docs/NO_VERIFICADO.md`.
+- `scripts/build_windows.ps1` compila POR DEFECTO contra las referencias de
+  `worker/ref/` (sin TIA instalado, con aviso explícito de que NO es operable
+  contra un TIA real) y con `-ContraTiaReal` contra la instalación real de
+  TIA Portal V21/V21.1 (detección por registro `INSTALLPATH` + rutas por
+  defecto; FALLA si no la encuentra). Nunca empaqueta DLLs de la API de
+  Openness (Copy Local=false); las DLLs del resolvedor
+  (`Siemens.Collaboration.Net.*`) sí van en el output: son dependencias de
+  runtime de `--resolver=siemens`.
+- El modo `--resolver=siemens` usa la API real del paquete NuGet de Siemens
+  (descubierta y citada en `worker/ref/nuget/`), pero su `Initialize()` NO se
+  ha ejecutado nunca (sin Windows ni TIA aquí).
 - El protocolo y el cliente están verificados solo contra el worker falso.
 - Las escrituras (`--permitir-escritura`, `--permitir-crear`) deben usarse
   exclusivamente con un proyecto de prueba copiado.

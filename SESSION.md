@@ -6,15 +6,14 @@ Demo desechable (`tia-worker-demo`): app Python con TUI que delega todo lo
 de TIA Portal en un worker C# (.NET Framework 4.8, Openness V21) por
 stdin/stdout con una línea JSON por mensaje. Experimento para medir
 viabilidad; NO producto. Esta máquina es Linux: sin TIA Portal, sin Windows.
-El worker COMPILA en Linux contra los stubs de referencia (SDK .NET 10 +
-stubs V21); se EJECUTA sólo en Windows.
+El worker COMPILA en Linux contra las referencias de `worker/ref/` (SDK
+.NET 10 + DLLs V21 21.0.0.0); se EJECUTA sólo en Windows.
 
 Estado: repo PUBLICADO en GitHub (https://github.com/Aketzabarragues/tia-worker-demo.git,
-rama `main`, publicación inicial `ee695aa`); CHANGELOG con la versión 0.1.0.
-Cerebro Operator inicializado: `.operator-shared/` (publicado: instrucciones,
-catálogo, índice) y `.operator/` (privado, gitignoreado): índice completo +
-6 specs (protocolo, escritura protegida, compilar vs funcionar, frontera
-stub↔API real, resolvedor Siemens, paquetes NuGet).
+rama `main`, publicación inicial `ee695aa`); CHANGELOG con la versión 0.1.0
+y cambios sin publicar. Ronda activa (2026-12-25): compilar SIN TIA
+instalado y modo `--resolver=siemens` con la API real del paquete NuGet de
+Siemens (commits `8d8a690`, `1b99555`, `02eef2f` + docs).
 
 ## 2) Cambios realizados
 
@@ -30,83 +29,83 @@ stub↔API real, resolvedor Siemens, paquetes NuGet).
   `Main` + `EjecutarBucle` [NoInlining], `listar_plcs` recursivo con
   `grupo`/`ruta`, operación 15 `listar_atributos`, `cambiar_propiedad` sólo
   Name/Number con validación previa.
-- Ronda de la segunda auditoría (2026-12-24):
-  - `0052ef9` build(worker): `TiaPortalV21Dir` CON valor por defecto (V21 +
-    fallback V21.1, esquema de `Directory.Build.props:3-7` de tia-portal-
-    mcp) + target `ValidateTiaOpennessReferences` (falla claro si faltan las
-    DLLs). Antes: sin `-p:` el HintPath quedaba roto y en Windows se
-    empaquetaba contra stubs SIN AVISAR. `build_windows.ps1` detecta TIA por
-    registro `INSTALLPATH`/rutas por defecto, compila contra la API REAL y
-    FALLA si TIA no está (nunca stubs en silencio).
-  - `d48404a` fix(resolvedor): `Main` envuelve el bucle en try/catch (stderr
-    + salida ≠ 0, SIN JSON en stdout); la comprobación de versión DEGRADA
-    (stderr + `resolvedor_no_disponible`) en vez del `throw` de
-    SKILL.md:81-82 que mataba el proceso antes de responder.
-  - `6bd9360` fix(protocolo): fake alineado con el real — propiedad fuera de
-    whitelist → `parametros_invalidos` (antes `fallo_silencioso`); nueva
-    bandera `--simular-fallo-silencioso` para seguir demostrando la detección
-    por releer; `listar_atributos` del fake con nombres estilo Openness;
-    comentario de `Protocolo.cs` corregido (las claves de diccionario SÍ se
-    renombran con camelCase; verificadas todas: minúsculas).
-  - `dde7232` docs: eliminadas las afirmaciones FALSAS sobre binding
-    redirects (`TiaWorker.exe.config` solo `<startup>`; Newtonsoft 13.0.3
-    net45 sin dependencias) y sobre `TiaPortalV21Dir` opcional.
-  - `b815f65` fix(operaciones): `Number` >= 0 (regla zc `validar_numero`,
-    `bloques.py:201-234`) en real y fake; comparación del releer tolerante
-    normalizada a string (precedente zc `bloques.py:308`); `crear_proyecto`
-    con `carpeta` vacía → `parametros_invalidos`; citas Core.cs corregidas
-    (Name :31, AccessMode :32).
-  - Cierre: README, SESSION y CHANGELOG.
+- Ronda de la segunda auditoría (2026-12-24, `0052ef9`..`dde7232` + fixes):
+  `TiaPortalV21Dir` con default + `ValidateTiaOpennessReferences`; degradación
+  del resolvedor (no matar el proceso); fake alineado; docs corregidos
+  (binding redirects, `TiaPortalV21Dir`); reglas zc en `cambiar_propiedad`.
 - Publicación inicial (2026-12-24): repo en GitHub
   (`Aketzabarragues/tia-worker-demo`, rama `main`, HEAD de publicación
-  `ee695aa`); CHANGELOG promovido a la versión 0.1.0; README con el remoto
-  y el cerebro del proyecto.
+  `ee695aa`); CHANGELOG promovido a la versión 0.1.0.
 - Cerebro Operator inicializado (2026-12-24): `.operator-shared/` publicado
-  (instrucciones, catálogo, índice) y `.operator/` privado (gitignoreado):
-  índice completo y 6 specs en `specs/`; `.gitignore` ignora `.operator/`
-  y NO ignora `.operator-shared/`.
+  y `.operator/` privado (gitignoreado): índice completo y specs en `specs/`.
+- Ronda 2026-12-25 (esta sesión):
+  - `8d8a690` build(worker): `PackageReference`
+    `Siemens.Collaboration.Net.TiaPortal.Packages.Openness` 21.0.1765349347
+    (fijado) + `SiemensEngineeringDirectory = $(TiaOpennessReferenceDir)`
+    (= `worker/ref/` por defecto): el paquete referencie NUESTRAS DLLs y se
+    compila SIN TIA. Sin CS0433 (mismo directorio). Fuentes citables en
+    `worker/ref/nuget/` (`.targets`, READMEs, `LICENSE_NuGet.org.md`).
+  - `1b99555` feat(resolvedor): modo `siemens` con API REAL
+    (`Siemens.Collaboration.Net.TiaPortal.Openness.Resolver` 2.0.1765367256
+    fijado): `Api.Global.Openness().Initialize()` (literal del README oficial;
+    firmas citadas del XML doc del paquete, copiado). Modo `propio` intacto;
+    fallo de `Initialize()` degrada con `resolvedor_no_disponible`.
+  - `02eef2f` feat(scripts): `build_windows.ps1` compila por defecto contra
+    `worker/ref/` (aviso explícito) y con `-ContraTiaReal` contra la
+    instalación real; UTF-8 con BOM + `[Console]::OutputEncoding` (arreglo de
+    "encontrÃ³"); verificación de dist filtra solo `Siemens.Engineering.*`.
+  - Docs: README (tres vías de compilación), PRUEBAS_WINDOWS (punto 0 sin
+    TIA + 0b con TIA real; puntos 1/8/9), NO_VERIFICADO (resolver ya no es
+    placeholder; qué sigue sin verificar), NOTICE (atribución Siemens AG),
+    CHANGELOG y SESSION.
 
 ## 3) Decisiones técnicas
 
 - Fuentes de API: `/root/proyectos/_informes/01_patrones_openness.md` y los
   stubs de referencia `/root/proyectos/_referencias/tia-portal-mcp/
   reference-stubs/` (copiados a `worker/ref/`, DLLs 21.0.0.0). Cada literal
-  C# cita `reference-stubs/<fichero>:<línea>`; atribución MIT en NOTICE.md.
-- Compilación en Linux = stubs por HintPath + ReferenceAssemblies 1.0.3;
-  los `PackageReference` de Siemens se QUITARON (CS0433 con las referencias);
-  el modo `--resolver=siemens` exige re-añadirlos en Windows.
-- `TiaPortalV21Dir` con default en el csproj (no en C#): la detección
-  `Exists(...)` del propio MSBuild decide stubs vs API real; en Linux da
-  false y el build no cambia. El empaquetado Windows NUNCA usa stubs:
-  `build_windows.ps1` exige TIA detectado.
+  C# cita su referencia; atribución MIT en NOTICE.md. La API del resolvedor
+  Siemens se cita ahora del XML doc y README del paquete NuGet (copias en
+  `worker/ref/nuget/`), NO de conjeturas.
+- Compilación en Linux = referencias de `worker/ref/` por HintPath + paquete
+  `Packages.Openness` con `SiemensEngineeringDirectory` al MISMO directorio
+  (prioridad del `.targets` del paquete sobre registro/`TiaPortalLocation`);
+  sin CS0433 porque paquete y HintPath apuntan a los mismos ficheros.
+  `SiemensEngineeringCopyLocal=false` por defecto: ninguna DLL de la API de
+  Openness sale al output.
+- El resolvedor `Siemens.Collaboration.Net.*` SÍ va al output: son
+  dependencias de runtime de `--resolver=siemens` (no DLLs de la API de
+  Openness). `build_windows.ps1` verifica solo `Siemens.Engineering.*`.
+- `TiaPortalV21Dir` con default en el csproj: la detección `Exists(...)`
+  decide referencias vs API real; `SiemensEngineeringDirectory` se ata a
+  `TiaOpennessReferenceDir` (no a `\ref` en crudo) para que el modo API real
+  no mezcle referencias.
 - Miembros ausentes en stubs (`TiaPortalMode.WithoutUserInterface`, ctor
   `TiaPortal(TiaPortalMode)`) → reflexión + `api_no_verificada` si faltan en
   el ensamblado real. NO_VERIFICADO.md es la lista honesta.
 - Arranque tolerante: fallo fatal → stderr + código ≠ 0 sin JSON; versión
-  Openness discordante → `resolvedor_no_disponible` tipado. Un worker muerto
-  sin responder es imposible de distinguir de un crash para el cliente.
+  Openness discordante o `Initialize()` del resolvedor Siemens fallando →
+  `resolvedor_no_disponible` tipado.
 - `cambiar_propiedad`: whitelist Name/Number (zc), Number no negativo,
-  validación previa, SetAttribute recibe el tipo NATIVO (string/int),
-  comparación del releer tolerante a string (zc `bloques.py:308`). El fake
-  reproduce el MISMO contrato de errores; el fallo silencioso se simula con
-  `--simular-fallo-silencioso`.
-- Escritura de atributos vía IEngineeringObject.SetAttribute/GetAttribute
-  (Blocks.cs:77-78), no vía propiedades CLR (get-only, Blocks.cs:64-73).
-- Ciclo de vida: LiberarPortal() SEPARADO de LiberarTodo(); conectar libera
-  el portal anterior. Cliente: reader thread por arranche con cola propia.
+  validación previa, SetAttribute recibe el tipo NATIVO (string/int). El fake
+  reproduce el MISMO contrato de errores.
 - Escritura segura: `transaccion_iniciar` + `transaccion_revertir`
-  (rollback, sin cambio persistente).
+  (rollback, sin cambio persistente). Ciclo de vida: `LiberarPortal()`
+  separado de `LiberarTodo()`.
 
 ## 4) Pendientes / siguiente paso inmediato
 
-- En Windows con TIA V21: PRUEBAS_WINDOWS.md punto 0 (compilar contra la API
-  real; el default del csproj ya la detecta; re-añadir los PackageReference
-  Siemens para probar `--resolver=siemens`) y resto del checklist; rellenar
-  docs/RESULTADOS.md. `scripts/build_windows.ps1` NO se ejecutó aquí (Linux,
-  sin pwsh para ni siquiera validar sintaxis).
-- Verificar en Windows: rollback real tras SetAttribute fallido; `ping`/
-  `portales` con ambos resolvedores; `Projects.Open` sobre proyecto ya
-  abierto; comportamiento real de `SetAttribute("Name"/"Number")` y de
-  `GetAttributeInfos` (C11/C15); la degradación por versión discordante.
+- En Windows con TIA V21: PRUEBAS_WINDOWS.md punto 0b (compilar contra API
+  real), punto 1 (`ping`/`portales` con AMBOS resolvedores — primera
+  verificación real de `Api.Global.Openness().Initialize()`), punto 8
+  (`build_windows.ps1` con y sin `-ContraTiaReal`; comprobar codificación UTF-8
+  de la salida) y resto del checklist; rellenar docs/RESULTADOS.md.
+- Verificar en Windows: restore/build con los dos paquetes de Siemens en
+  ambos orígenes de referencias; binding redirects por dependencias
+  transitivas del resolvedor; arranque real del exe.
+- SIN VERIFICAR (lista ampliada en docs/NO_VERIFICADO.md): ejecución del
+  `Initialize()` del resolvedor Siemens; identidad de ensamblado fuerte de
+  las DLLs de `worker/ref/` vs las DLLs reales de Siemens (vía c del README);
+  `build_windows.ps1` (sin pwsh aquí: ni sintaxis validada).
 - Validar arranque del exe en Windows (`Exec format error` en Linux: no hay
   mono; el exe es net48).
