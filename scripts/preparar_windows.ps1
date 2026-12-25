@@ -85,6 +85,7 @@ if ($siemens) {
 # --- 4) Resumen ---
 $modo = $env:TIA_WORKER_MODO
 if (-not $modo) { $modo = "DESCONOCIDO (compilar_sin_sdk.ps1 no dejó el modo anotado)" }
+$exeDist = Join-Path $dist "TiaWorker.exe"
 $tamano = (Get-ChildItem $dist -Recurse | Measure-Object -Property Length -Sum).Sum
 Write-Host ""
 Write-Host "================ PREPARADO EN: $dist ($([math]::Round($tamano / 1MB, 1)) MB) ================" -ForegroundColor Green
@@ -94,13 +95,13 @@ Write-Host "  TiaWorker.exe     worker C# net48 + sus DLLs de runtime en la mism
 Write-Host "  Worker compilado: $modo"
 Write-Host ""
 Write-Host "Ruta EXACTA del worker para pasárselo a la TUI:"
-Write-Host "  $exeWorker"
+Write-Host "  $exeDist"
 Write-Host ""
 Write-Host "Usos:"
 Write-Host "  $dist\demo.exe --fake"
-Write-Host "  $dist\demo.exe --worker `"$exeWorker`" --resolver=propio"
+Write-Host "  $dist\demo.exe --worker `"$exeDist`" --resolver=propio"
 Write-Host "  (o desde el repo, con python instalado:)"
 Write-Host "  cd python"
-Write-Host "  $Python -m demo_app.tui --worker `"$exeWorker`" --resolver=propio"
+Write-Host "  $Python -m demo_app.tui --worker `"$exeDist`" --resolver=propio"
 Write-Host ""
 Write-Host "Recuerda: las escrituras son solo para un PROYECTO DE PRUEBA COPIADO."
