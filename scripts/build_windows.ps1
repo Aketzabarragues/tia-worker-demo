@@ -6,9 +6,10 @@
 #   POR DEFECTO: compila contra las referencias de worker/ref/ (DLLs de
 #   compilación de la API Openness V21 21.0.0.0, de tia-portal-mcp, MIT;
 #   atribución en NOTICE.md). NO hace falta TIA Portal instalado: funciona
-#   en cualquier Windows (y en Linux con dotnet). El paquete NuGet
-#   Siemens.Collaboration.Net.TiaPortal.Packages.Openness referencia esas
-#   mismas DLLs vía SiemensEngineeringDirectory (ver worker/ref/nuget/).
+#   en cualquier Windows (y en Linux con dotnet). ÚNICA vía de referencias:
+#   el paquete NuGet Siemens.Collaboration.Net.TiaPortal.Packages.Openness
+#   referencia esas DLLs vía SiemensEngineeringDirectory (el csproj NO añade
+#   <Reference> manuales; ver worker/ref/nuget/).
 #   AVISO: un exe compilado contra referencias Sirve para probar la TUI y el
 #   protocolo (y el worker falso), NO para operar un TIA real de forma
 #   fiable: la identidad de ensamblado fuerte de las referencias no está
@@ -107,9 +108,9 @@ if ($ContraTiaReal) {
 } else {
     # Modo por defecto: referencias de worker/ref/ (el csproj detecta solo
     # que no hay TIA y fija UseTiaPortalReferenceStubs=true; el paquete
-    # Packages.Openness referencia el mismo directorio vía
-    # SiemensEngineeringDirectory). No se pasa ningún /p:: la detección
-    # Exists(...) del csproj ya decide.
+    # Packages.Openness —única vía de referencias— referencia el mismo
+    # directorio vía SiemensEngineeringDirectory). No se pasa ningún /p:: la
+    # detección Exists(...) del csproj ya decide.
     $propsReferencias = @()
     $marcadorEsperado = "UseTiaPortalReferenceStubs=true"
     Write-Host "AVISO: compilando contra las referencias de worker/ref/, NO contra una instalación de TIA." -ForegroundColor Yellow

@@ -28,7 +28,8 @@ El worker compila SIN TIA Portal instalado contra las referencias de
 `worker/ref/` (DLLs de compilación de la API Openness V21 21.0.0.0, MIT de
 tia-portal-mcp; NOTICE.md): el csproj detecta que no hay TIA
 (`UseTiaPortalReferenceStubs=true`) y el paquete NuGet
-`Siemens.Collaboration.Net.TiaPortal.Packages.Openness` referencia el mismo
+`Siemens.Collaboration.Net.TiaPortal.Packages.Openness` —ÚNICA vía de
+referencias; el csproj NO añade `<Reference>` manuales— referencia el mismo
 directorio vía `SiemensEngineeringDirectory` (prioridad sobre registro y
 `TiaPortalLocation` en su `.targets`, copiado a `worker/ref/nuget/`).
 Comando y salida literal del build en Linux: NO_VERIFICADO.md.
@@ -64,8 +65,9 @@ compila contra la API REAL. En Linux esa ruta no existe: se siguen usando las
 referencias de `worker/ref/`. El comando explícito de arriba sigue siendo
 válido para instalaciones no estándar. Si las DLLs no están en el directorio
 declarado, el target `ValidateTiaOpennessReferences` FALLA el build con
-mensaje claro (antes el HintPath quedaba roto y el error era un CS0246
-críptico). La salida es `worker\bin\Release\net48\` (layout estilo SDK; NO
+mensaje claro (sin ese target, el comodín `*.dll` del paquete no añadiría
+ninguna referencia y el error sería un CS0246 críptico). La salida es
+`worker\bin\Release\net48\` (layout estilo SDK; NO
 `bin\Release\` a secas).
 
 Cosas que pueden diferir del espejo compile-only — anotarlas en
@@ -81,8 +83,10 @@ RESULTADOS.md, tabla "Compilación y resolvedores":
 - **Paquetes de Siemens ya en el csproj** (versión fijada):
   `Siemens.Collaboration.Net.TiaPortal.Packages.Openness` 21.0.1765349347 y
   `Siemens.Collaboration.Net.TiaPortal.Openness.Resolver` 2.0.1765367256.
-  En Linux restauran y el build está verde SIN CS0433 (paquete y referencias
-  HintPath apuntan al MISMO directorio vía `SiemensEngineeringDirectory`).
+  En Linux restauran y el build está verde: Packages.Openness es la ÚNICA
+  vía de referencias (`SiemensEngineeringDirectory` = `worker/ref/`) y
+  `dotnet build -v:diag` NO emite ningún "Encountered conflict" entre
+  referencias duplicadas.
   En Windows comprobar: restore de ambos paquetes, que el build sigue verde
   en AMBOS orígenes (referencias y API real) y que el output contiene las
   DLLs del resolvedor `Siemens.Collaboration.Net.*` (esperadas: son

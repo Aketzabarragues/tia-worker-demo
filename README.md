@@ -50,13 +50,16 @@ dotnet build worker -c Release
 ```
 
 El csproj usa las referencias de `worker/ref/` (DLLs de compilación de la API
-Openness V21 21.0.0.0, del proyecto MIT tia-portal-mcp; NOTICE.md) y el
-paquete NuGet `Siemens.Collaboration.Net.TiaPortal.Packages.Openness` (versión
-fijada 21.0.1765349347) las referencia vía `SiemensEngineeringDirectory`
-(fuentes citables del paquete en `worker/ref/nuget/`). NO hace falta TIA
-instalado. Sirve para probar la TUI y el protocolo: con `--fake` (worker
-falso) o con el worker compilado, que en una máquina SIN TIA no podrá abrir
-ningún portal. NO es operable contra un TIA real de forma fiable (ver vía c).
+Openness V21 21.0.0.0, del proyecto MIT tia-portal-mcp; NOTICE.md) por UNA
+SOLA vía: el paquete NuGet `Siemens.Collaboration.Net.TiaPortal.Packages.
+Openness` (versión fijada 21.0.1765349347) referencia
+`$(SiemensEngineeringDirectory)\*.dll` (= `worker/ref/`; el csproj NO añade
+`<Reference>` manuales — dos vías sobre los mismos ficheros generaban
+"Encountered conflict" en cada build). Fuentes citables del paquete en
+`worker/ref/nuget/`. NO hace falta TIA instalado. Sirve para probar la TUI y
+el protocolo: con `--fake` (worker falso) o con el worker compilado, que en
+una máquina SIN TIA no podrá abrir ningún portal. NO es operable contra un
+TIA real de forma fiable (ver vía c).
 
 ### (b) Ejecutar contra un TIA REAL
 

@@ -9,15 +9,16 @@ desarrollo (Linux, sin TIA Portal). Motivos literales donde aplique.
   csproj estilo SDK (net48) + `Microsoft.NETFramework.ReferenceAssemblies`
   1.0.3 + DLLs copiadas a `worker/ref/` (atribución MIT en NOTICE.md) +
   paquete NuGet `Siemens.Collaboration.Net.TiaPortal.Packages.Openness`
-  21.0.1765349347 (build-only, de Siemens AG) con
-  `SiemensEngineeringDirectory` apuntando a ese mismo directorio. Comando y
+  21.0.1765349347 (build-only, de Siemens AG) como ÚNICA vía de
+  referencias (`SiemensEngineeringDirectory` = `worker/ref/`; el csproj NO
+  añade `<Reference>` manuales). Comando y
   salida literal (SDK .NET 10.0.405, `global.json` con rollForward
   `latestFeature`):
 
   ```text
   $ dotnet build worker -c Release
     Determining projects to restore...
-    Restored /root/proyectos/tia-worker-demo/worker/TiaWorker.csproj (in 262 ms).
+    Restored /root/proyectos/tia-worker-demo/worker/TiaWorker.csproj (in 211 ms).
     Resolve Siemens.Engineering assemblies for TIA Portal V21.0 from /root/proyectos/tia-worker-demo/worker/ref
     Referencias Openness: /root/proyectos/tia-worker-demo/worker/ref (UseTiaPortalReferenceStubs=true)
     TiaWorker -> /root/proyectos/tia-worker-demo/worker/bin/Release/net48/TiaWorker.exe
@@ -26,7 +27,7 @@ desarrollo (Linux, sin TIA Portal). Motivos literales donde aplique.
       0 Warning(s)
       0 Error(s)
 
-  Time Elapsed 00:00:01.32
+  Time Elapsed 00:00:01.15
   ```
 
   La línea "Resolve Siemens.Engineering assemblies ... from .../worker/ref"
@@ -79,8 +80,9 @@ desarrollo (Linux, sin TIA Portal). Motivos literales donde aplique.
   `Siemens.Collaboration.Net.TiaPortal.Openness.Resolver` 2.0.1765367256,
   versiones fijadas por encargo). SIN VERIFICAR: el restore y el build en
   Windows (no hay Windows aquí); en Linux el build con los paquetes está
-  verde (0 errores, 0 warnings, sin CS0433: paquete y referencias HintPath
-  apuntan al MISMO directorio).
+  verde (0 errores, 0 warnings; el paquete es la ÚNICA vía de referencias y
+  `dotnet build worker -c Release -v:diag` NO emite ningún "Encountered
+  conflict" entre referencias duplicadas).
 
 ## Diferencias deliberadas frente al proyecto de referencia
 

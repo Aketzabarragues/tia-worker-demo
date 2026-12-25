@@ -57,9 +57,10 @@ Repo publicado: https://github.com/Aketzabarragues/tia-worker-demo.git
   `C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48`; el
   csproj la detecta automáticamente) SOLO para operar un TIA real: el worker
   TAMBIÉN compila SIN TIA instalado contra las referencias de `worker/ref/`
-  (paquete `Siemens.Collaboration.Net.TiaPortal.Packages.Openness` con
-  `SiemensEngineeringDirectory` al directorio de referencias; versiones
-  fijadas: Openness 21.0.1765349347, Openness.Resolver 2.0.1765367256).
+  (el paquete `Siemens.Collaboration.Net.TiaPortal.Packages.Openness` es la
+  ÚNICA vía de referencias, con `SiemensEngineeringDirectory` al directorio
+  de referencias; versiones fijadas: Openness 21.0.1765349347,
+  Openness.Resolver 2.0.1765367256).
 - El modo `--resolver=siemens` usa la API real del paquete
   `Openness.Resolver` (`Api.Global.Openness().Initialize()`); sus DLLs
   (`Siemens.Collaboration.Net.*`) van al output como dependencias de runtime.

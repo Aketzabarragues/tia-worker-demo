@@ -5,11 +5,21 @@
     COMPILAR en Linux contra los stubs de referencia de worker/ref/
     (copias de _referencias/tia-portal-mcp/ref/; atribución en NOTICE.md).
 
-    - Referencias Siemens con HintPath + Private=False + ExcludeAssets=runtime
-      (las DLLs NO se copian al output): literal citado de
-      TiaMcpServer.OpennessWorker/TiaMcpServer.OpennessWorker.csproj:33-49.
+    - ÚNICA VÍA de referencias a las DLLs de Openness: el paquete NuGet
+      Siemens.Collaboration.Net.TiaPortal.Packages.Openness (ver abajo), que
+      referencia $(SiemensEngineeringDirectory)\*.dll (verbatim de su
+      targets/ReferenceSiemensEngineeringAssemblies.targets:41, copiado en
+      worker/ref/nuget/). Este csproj NO añade <Reference> manuales: antes
+      coexistían las dos vías apuntando a los MISMOS ficheros y
+      ResolveAssemblyReference emitía "Encountered conflict between
+      'Reference:Siemens.Engineering.Base' and 'Reference:<fichero>'"
+      (visible con -v:diag; CS0433 si las rutas llegaran a separarse). El
+      paquete es el mecanismo oficial de Siemens, su versión está fijada y
+      las DLLs NO se copian al output (Private=$(SiemensEngineeringCopyLocal)
+      =false por defecto, .targets:9 y :49).
     - Semántica UseTiaPortalReferenceStubs/TiaOpennessReferenceDir citada del
-      mismo csproj:9-13. TiaPortalV21Dir TIENE VALOR POR DEFECTO (ruta V21
+      csproj de referencia (TiaMcpServer.OpennessWorker.csproj:9-13).
+      TiaPortalV21Dir TIENE VALOR POR DEFECTO (ruta V21
       estándar + fallback V21.1; literal de Directory.Build.props:3-7 de
       tia-portal-mcp): en Windows con TIA V21 instalado, el build DETECTA las
       DLLs y compila contra la API REAL sin pasar -p:. En Linux la ruta no
@@ -29,15 +39,20 @@
       Private=$(SiemensEngineeringCopyLocal) (false por defecto). Su
       targets/ReferenceSiemensEngineeringAssemblies.targets (copiado en
       worker/ref/nuget/) decide el origen: SiemensEngineeringDirectory
-      tiene prioridad; si no, registro HKLM ...Openness\21.0\PublicAPI\...
-      y fallback TiaPortalLocation; si no, tools/ del paquete (NO existe en
-      esta versión) y si no nada (avisa LogSiemensEngineeringDirectory).
-      Aquí SIEMPRE se fija SiemensEngineeringDirectory = TiaOpennessReferenceDir
-      (worker/ref/ por defecto; la instalación real si
-      UseTiaPortalReferenceStubs=false), de modo que el paquete y las
-      referencias HintPath de este csproj apuntan a los MISMOS ficheros:
-      se puede compilar SIN TIA instalado.
-    - WinCCUnified NO se referencia: el worker no usa tipos de WinCC.
+      tiene prioridad (.targets:14); si no, registro HKLM ...Openness\21.0\
+      PublicAPI\... y fallback TiaPortalLocation (.targets:17-19); si no,
+      tools/ del paquete (NO existe en esta versión) y si no nada (avisa
+      LogSiemensEngineeringDirectory). Aquí SIEMPRE se fija
+      SiemensEngineeringDirectory = TiaOpennessReferenceDir (worker/ref/ por
+      defecto; la instalación real si UseTiaPortalReferenceStubs=false): así
+      el paquete referencia NUESTRAS DLLs y se puede compilar SIN TIA
+      instalado. Es la ÚNICA vía de referencias (ver cabecera).
+    - Comodín *.dll del paquete: en modo stubs sólo ve Siemens.Engineering.
+      Base.dll y Siemens.Engineering.Step7.dll (worker/ref/ no contiene
+      otras DLLs; nuget/ son ficheros de texto/XML y el comodín no recursa).
+      En modo API real referencia TODAS las DLLs de PublicAPI\V21\net48
+      (comportamiento oficial del paquete); las no usadas no se copian al
+      output (Private=false).
   -->
 
   <PropertyGroup>
@@ -62,16 +77,13 @@
     <UseTiaPortalReferenceStubs Condition=" '$(UseTiaPortalReferenceStubs)' == '' ">true</UseTiaPortalReferenceStubs>
     <TiaOpennessReferenceDir Condition=" '$(UseTiaPortalReferenceStubs)' == 'true' ">$(TiaOpennessStubReferenceDir)</TiaOpennessReferenceDir>
     <TiaOpennessReferenceDir Condition=" '$(UseTiaPortalReferenceStubs)' != 'true' ">$(TiaPortalV21Dir)</TiaOpennessReferenceDir>
-    <!-- Origen de las referencias del paquete Packages.Openness: el MISMO
-         directorio que TiaOpennessReferenceDir (worker/ref/ por defecto, la
-         instalación real de TIA si UseTiaPortalReferenceStubs=false). La
-         propiedad SiemensEngineeringDirectory tiene prioridad sobre registro
-         y TiaPortalLocation en el .targets del paquete (primer <Choose> de
-         ReferenceSiemensEngineeringAssemblies.targets, copiado en
-         worker/ref/nuget/), así que así el paquete referencia NUESTRAS DLLs
-         y se compila sin TIA instalado. Si el paquete y las referencias
-         HintPath apuntaran a directorios DISTINTOS habría tipos duplicados
-         (CS0433): por eso se atan al mismo directorio, no a \ref en crudo. -->
+    <!-- Origen de las referencias del paquete Packages.Openness (ÚNICA vía):
+         el MISMO directorio que TiaOpennessReferenceDir (worker/ref/ por
+         defecto, la instalación real de TIA si UseTiaPortalReferenceStubs=
+         false). La propiedad SiemensEngineeringDirectory tiene prioridad
+         sobre registro y TiaPortalLocation en el .targets del paquete
+         (copiado en worker/ref/nuget/), así el paquete referencia NUESTRAS
+         DLLs y se compila sin TIA instalado. -->
     <SiemensEngineeringDirectory Condition=" '$(SiemensEngineeringDirectory)' == '' ">$(TiaOpennessReferenceDir)</SiemensEngineeringDirectory>
   </PropertyGroup>
 
@@ -109,27 +121,23 @@
     <PackageReference Include="Siemens.Collaboration.Net.TiaPortal.Openness.Resolver" Version="2.0.1765367256" />
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- Copy Local=False (Private=False) + ExcludeAssets=runtime: SKILL.md:91;
-         literal del csproj de referencia:33-49. -->
-    <Reference Include="Siemens.Engineering.Base">
-      <HintPath>$(TiaOpennessReferenceDir)\Siemens.Engineering.Base.dll</HintPath>
-      <Private>False</Private>
-      <ExcludeAssets>runtime</ExcludeAssets>
-    </Reference>
-    <Reference Include="Siemens.Engineering.Step7">
-      <HintPath>$(TiaOpennessReferenceDir)\Siemens.Engineering.Step7.dll</HintPath>
-      <Private>False</Private>
-      <ExcludeAssets>runtime</ExcludeAssets>
-    </Reference>
-  </ItemGroup>
+  <!-- SIN <Reference> manuales a Siemens.Engineering.Base/Step7: el paquete
+       Packages.Openness ya las referencia desde $(SiemensEngineeringDirectory)
+       (.targets:41,48-50). Dos vías sobre los MISMOS ficheros hacían que
+       ResolveAssemblyReference emitiera "Encountered conflict between
+       'Reference:Siemens.Engineering.Base' and 'Reference:<fichero>'" en cada
+       build (latente mientras ambas rutas coincidieran; CS0433 si se
+       separaban). El literal HintPath+Private=False+ExcludeAssets=runtime de
+       TiaMcpServer.OpennessWorker.csproj:33-49 queda SUPERADO por el paquete
+       (mecanismo oficial de Siemens, versión fijada). -->
 
   <!-- Idea replicada de TiaMcpServer.OpennessWorker.csproj:51-62
        (ValidateTiaOpennessReferences): comprobar ANTES de resolver que las
        DLLs de referencia existen donde se dijo. Sin este target, un
        -p:UseTiaPortalReferenceStubs=false con TiaPortalV21Dir vacío o con una
-       ruta inexistente producía un HintPath roto (CS0246 críptico) en vez de
-       un fallo claro. La comprobación de versión 21.0.0.0 con
+       ruta inexistente hacía que el comodín *.dll del paquete NO añadiese
+       NINGUNA referencia y el fallo fuese un CS0246 críptico en vez de un
+       error claro. La comprobación de versión 21.0.0.0 con
        GetAssemblyIdentity de la referencia NO se replica: los stubs son
        21.0.0.0 y la carpeta PublicAPI\V21\net48 de V21.1 contiene la misma
        API 21.0.0.0 (Directory.Build.props:2), así que no aporta señal aquí. -->

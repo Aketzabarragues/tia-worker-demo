@@ -35,8 +35,9 @@ El csproj del worker referencia dos paquetes oficiales de NuGet de
 `requireLicenseAcceptance=true`:
 
 - `Siemens.Collaboration.Net.TiaPortal.Packages.Openness` 21.0.1765349347
-  (build-only: mete las referencias `Siemens.Engineering.*` en el proyecto;
-  repo https://github.com/tia-portal-applications/tia-portal-openness-packages).
+  (build-only: ÚNICA vía de referencias a las DLLs `Siemens.Engineering.*`
+  del worker; repo
+  https://github.com/tia-portal-applications/tia-portal-openness-packages).
 - `Siemens.Collaboration.Net.TiaPortal.Openness.Resolver` 2.0.1765367256
   (resolución de ensamblados en runtime; repo
   https://github.com/tia-portal-applications/tia-portal-openness-assembly-resolver).

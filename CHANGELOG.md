@@ -9,11 +9,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 - 2026-12-25: Compilación del worker SIN TIA Portal instalado: paquete
   NuGet `Siemens.Collaboration.Net.TiaPortal.Packages.Openness` 21.0.1765349347
-  (fijado) con `SiemensEngineeringDirectory` apuntando a `worker/ref/`
-  (prioridad del `.targets` del paquete sobre registro y `TiaPortalLocation`);
-  sin CS0433 (paquete y referencias HintPath al mismo directorio). Fuentes
-  citables del paquete en `worker/ref/nuget/` (`.targets`, READMEs,
-  `LICENSE_NuGet.org.md`).
+  (fijado) como ÚNICA vía de referencias, con `SiemensEngineeringDirectory`
+  apuntando a `worker/ref/` (prioridad del `.targets` del paquete sobre
+  registro y `TiaPortalLocation`). Fuentes citables del paquete en
+  `worker/ref/nuget/` (`.targets`, READMEs, `LICENSE_NuGet.org.md`).
 - 2026-12-25: Modo `--resolver=siemens` con la API REAL del paquete
   `Siemens.Collaboration.Net.TiaPortal.Openness.Resolver` 2.0.1765367256
   (fijado): `Api.Global.Openness().Initialize()` (literal del README oficial;
@@ -96,6 +95,15 @@ Primera versión publicada. Repo publicado en GitHub
 
 ### Fixed
 
+- 2026-12-25: Eliminado el conflicto de referencias a las DLLs de Openness:
+  el csproj ya NO añade `<Reference>` manuales con HintPath — coexistían con
+  las del paquete Packages.Openness sobre los MISMOS ficheros y cada build
+  emitía "Encountered conflict between 'Reference:Siemens.Engineering.Base'
+  and 'Reference:<fichero>'" (visible con `-v:diag`; latente mientras las
+  rutas coincidieran, CS0433 si se separaban). El paquete queda como única
+  vía (`$(SiemensEngineeringDirectory)\*.dll`, `.targets:41`). Verificado en
+  Linux: build verde 0 errores/0 warnings, `-v:diag` SIN conflictos, output
+  sin `Siemens.Engineering.*`.
 - 2026-12-24: El worker ya NO muere al arrancar: `Program.Main` envuelve el
   bucle en try/catch (motivo a stderr, código de salida ≠ 0, SIN JSON en
   stdout) y la comprobación de versión del AssemblyResolve DEGRADA (stderr +

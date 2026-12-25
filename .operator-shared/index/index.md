@@ -50,9 +50,10 @@ read_if: Antes de explorar el repo o buscar un fichero.
 
 - `TiaWorker.csproj` — Referencias por directorio (`UseTiaPortalReferenceStubs`,
   `TiaPortalV21Dir` con default V21/V21.1) + paquetes de Siemens fijados
-  (`Packages.Openness` 21.0.1765349347 con `SiemensEngineeringDirectory` al
-  mismo directorio; `Openness.Resolver` 2.0.1765367256), Newtonsoft.Json
-  13.0.3, ReferenceAssemblies 1.0.3, target `ValidateTiaOpennessReferences`.
+  (`Packages.Openness` 21.0.1765349347 como ÚNICA vía de referencias, con
+  `SiemensEngineeringDirectory` al directorio de referencias;
+  `Openness.Resolver` 2.0.1765367256), Newtonsoft.Json 13.0.3,
+  ReferenceAssemblies 1.0.3, target `ValidateTiaOpennessReferences`.
 - `Program.cs` — Ciclo de vida: AssemblyResolve como primera instrucción de
   `Main`, bucle en `EjecutarBucle` `[NoInlining]`, rollback en stdin
   cerrado / `ProcessExit` / `CancelKeyPress`; fallo fatal → stderr ≠ JSON.

@@ -58,6 +58,15 @@ Siemens (commits `8d8a690`, `1b99555`, `02eef2f` + docs).
     TIA + 0b con TIA real; puntos 1/8/9), NO_VERIFICADO (resolver ya no es
     placeholder; qué sigue sin verificar), NOTICE (atribución Siemens AG),
     CHANGELOG y SESSION.
+  - Fix referencias (esta ronda, HASH_PENDIENTE): eliminados los
+    `<Reference>` manuales con HintPath del csproj; el paquete
+    `Packages.Openness` queda como ÚNICA vía de referencias (comodín
+    `$(SiemensEngineeringDirectory)\*.dll`, `.targets:41,48-50`). Antes las
+    dos vías caían sobre los MISMOS ficheros y cada build emitía
+    "Encountered conflict between 'Reference:Siemens.Engineering.Base' and
+    'Reference:<fichero>'" (`-v:diag`). Verificado: build verde 0/0, diag
+    SIN conflictos, output sin `Siemens.Engineering.*`, fallo claro con
+    `-p:UseTiaPortalReferenceStubs=false`. Docs + cerebro actualizados.
 
 ## 3) Decisiones técnicas
 
@@ -67,12 +76,13 @@ Siemens (commits `8d8a690`, `1b99555`, `02eef2f` + docs).
   C# cita su referencia; atribución MIT en NOTICE.md. La API del resolvedor
   Siemens se cita ahora del XML doc y README del paquete NuGet (copias en
   `worker/ref/nuget/`), NO de conjeturas.
-- Compilación en Linux = referencias de `worker/ref/` por HintPath + paquete
-  `Packages.Openness` con `SiemensEngineeringDirectory` al MISMO directorio
-  (prioridad del `.targets` del paquete sobre registro/`TiaPortalLocation`);
-  sin CS0433 porque paquete y HintPath apuntan a los mismos ficheros.
-  `SiemensEngineeringCopyLocal=false` por defecto: ninguna DLL de la API de
-  Openness sale al output.
+- Compilación en Linux = UNA sola vía de referencias: el paquete
+  `Packages.Openness` con `SiemensEngineeringDirectory` = `worker/ref/`
+  (prioridad del `.targets` del paquete sobre registro/`TiaPortalLocation`).
+  NO hay `<Reference>` manuales: dos vías sobre los MISMOS ficheros emitían
+  "Encountered conflict" en cada build (latente; CS0433 si se separaban las
+  rutas). `SiemensEngineeringCopyLocal=false` por defecto: ninguna DLL de la
+  API de Openness sale al output.
 - El resolvedor `Siemens.Collaboration.Net.*` SÍ va al output: son
   dependencias de runtime de `--resolver=siemens` (no DLLs de la API de
   Openness). `build_windows.ps1` verifica solo `Siemens.Engineering.*`.
