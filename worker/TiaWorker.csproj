@@ -94,6 +94,19 @@
          Repo del paquete:
          https://github.com/tia-portal-applications/tia-portal-openness-packages -->
     <PackageReference Include="Siemens.Collaboration.Net.TiaPortal.Packages.Openness" Version="21.0.1765349347" />
+    <!-- Resolvedor de ensamblados de Openness de Siemens AG: versión FIJADA
+         2.0.1765367256 por decisión del encargo. API REAL usada por el modo
+         siemens del resolvedor (worker/Resolucion.cs): Api.Global.Openness()
+         .Initialize() (literal del README oficial, copiado a
+         worker/ref/nuget/README_Openness.Resolver.md; firmas y summaries del
+         XML doc del paquete en worker/ref/nuget/
+         Siemens.Collaboration.Net.TiaPortal.Openness.Resolver.xml). Trae sus
+         DLLs al output (Siemens.Collaboration.Net.*): son dependencias de
+         runtime del modo siemens, NO DLLs de la API de Openness (esas siguen
+         con Copy Local=false y se resuelven en runtime desde la instalación
+         de TIA). Repo del paquete:
+         https://github.com/tia-portal-applications/tia-portal-openness-assembly-resolver -->
+    <PackageReference Include="Siemens.Collaboration.Net.TiaPortal.Openness.Resolver" Version="2.0.1765367256" />
   </ItemGroup>
 
   <ItemGroup>

@@ -12,14 +12,21 @@
 //   (SKILL.md:95-97) -> Path.Combine(installPath, @"PublicAPI\V21\net48")
 //   (SKILL.md:110).
 //
-// Modo "siemens": usa el paquete NuGet Openness.Resolver. SU API NO APARECE
-// EN EL INFORME (sección 7: 0 resultados en las referencias), así que NO se
-// inventa: se intenta localizar por reflexión un tipo de setup por nombre y,
-// si no se puede determinar, se responde "resolvedor_no_disponible" indicando
-// que hay que revisar la API del paquete. Duda anotada en docs/NO_VERIFICADO.md.
+// Modo "siemens": API REAL del paquete NuGet
+// Siemens.Collaboration.Net.TiaPortal.Openness.Resolver 2.0.1765367256
+// (versión fijada por encargo). Fuentes citables copiadas a
+// worker/ref/nuget/: README_Openness.Resolver.md (README oficial del
+// paquete) y Siemens.Collaboration.Net.TiaPortal.Openness.Resolver.xml
+// (XML doc del paquete). Ya NO es un placeholder por reflexión: se llama
+// Api.Global.Openness().Initialize() (literal del README oficial) y el
+// paquete engancha el AssemblyResolve y busca las DLLs de Openness en el
+// registro, en los procesos en ejecución y en la variable de entorno
+// TiaPortalLocation (README oficial). Si Initialize() falla se DEGRADA con
+// el mismo contrato que la versión discordante del modo propio
+// (resolvedor_no_disponible tipado): ver docs/NO_VERIFICADO.md para lo que
+// sigue sin verificarse (no hay TIA ni Windows en esta máquina).
 using System;
 using System.IO;
-using System.Linq;
 using System.Reflection;
 using Microsoft.Win32;
 
@@ -35,15 +42,6 @@ namespace TiaWorker
 
         private const string RutaPorDefecto =
             @"C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48";
-
-        // Nombres candidatos del tipo de setup del paquete NuGet. NO son API
-        // verificada: el informe no documenta el paquete (sección 7).
-        private static readonly string[] TiposSetupSiemens =
-        {
-            "Siemens.Collaboration.Net.TiaPortal.Openness.Resolver.Setup",
-            "Siemens.Collaboration.Net.TiaPortal.Openness.Resolver.ResolverSetup",
-            "Siemens.Collaboration.Net.TiaPortal.Openness.Resolver.OpennessResolver",
-        };
 
         public static string Modo { get; private set; } = ModoPropio;
         public static string RutaInstalacion { get; private set; } = RutaPorDefecto;
@@ -150,54 +148,51 @@ namespace TiaWorker
             return cargado;
         }
 
+        // API REAL del paquete Siemens.Collaboration.Net.TiaPortal.Openness.
+        // Resolver (fuentes citables en worker/ref/nuget/):
+        // - README_Openness.Resolver.md (README oficial del paquete):
+        //     Api.Global.Openness().Initialize();
+        //   "The assembly resolver must be registered before any access to
+        //   Siemens.Engineering classes is done"; busca en "the registry for
+        //   TIA Portal installations, running processes, environment variable
+        //   'TiaPortalLocation'"; compilado contra V21 resuelve V21.1 en
+        //   runtime.
+        // - XML doc del paquete (M:GlobalExtensions.Openness(Siemens.
+        //   Collaboration.Net.IGlobal): "Gets access to operating system
+        //   related methods" -> IOpennessMarker; M:OpennessMarkerExtensions.
+        //   Initialize(...): "Initializes openness and attaches to the
+        //   assembly resolve event"). Api.Global es
+        //   Siemens.Collaboration.Net.Api.Global ("Gets the access to global
+        //   information", XML doc del paquete transitivo
+        //   Siemens.Collaboration.Net).
+        // ORDEN: Registrar lo llama Main como PRIMERA instrucción (Program.
+        // cs) y Api/IGlobal NO son tipos Siemens.Engineering: el evento
+        // queda enganchado antes de que ningún JIT resuelva Openness.
         private static void ConfigurarResolverSiemens()
         {
-            // Reflexión mínima: localizar el tipo de setup por nombre. La API
-            // del paquete NO está en el informe; si no se puede determinar,
-            // error claro y las operaciones Openness responden error JSON.
-            foreach (string nombreTipo in TiposSetupSiemens)
+            try
             {
-                Type tipo = null;
-                try
-                {
-                    tipo = Type.GetType(
-                        nombreTipo + ", Siemens.Collaboration.Net.TiaPortal.Openness.Resolver");
-                }
-                catch (Exception exc)
-                {
-                    Console.Error.WriteLine("TIA worker: fallo al buscar " + nombreTipo +
-                        " (" + exc.Message + ")");
-                }
-                if (tipo == null)
-                {
-                    continue;
-                }
-                MethodInfo metodo = tipo.GetMethods(BindingFlags.Public | BindingFlags.Static)
-                    .FirstOrDefault(m => m.Name == "Register" || m.Name == "Setup" ||
-                        m.Name == "Install") ?? null;
-                if (metodo == null)
-                {
-                    continue;
-                }
-                try
-                {
-                    metodo.Invoke(null, null);
-                    Console.Error.WriteLine("TIA worker: resolvedor Siemens configurado vía " +
-                        nombreTipo + "." + metodo.Name);
-                    return;
-                }
-                catch (Exception exc)
-                {
-                    Console.Error.WriteLine("TIA worker: " + nombreTipo + "." + metodo.Name +
-                        " falló (" + exc.Message + ")");
-                }
+                Siemens.Collaboration.Net.Api.Global.Openness().Initialize();
+                Console.Error.WriteLine(
+                    "TIA worker: resolvedor Siemens configurado vía " +
+                    "Api.Global.Openness().Initialize()");
             }
-            ErrorDeConfiguracion =
-                "resolvedor_no_disponible: la API del paquete NuGet " +
-                "Siemens.Collaboration.Net.TiaPortal.Openness.Resolver no está documentada " +
-                "en las referencias disponibles (informe 01_patrones_openness.md, sección 7); " +
-                "revisar la documentación oficial de Siemens o usar --resolver=propio.";
-            Console.Error.WriteLine("TIA worker: " + ErrorDeConfiguracion);
+            catch (Exception exc)
+            {
+                // Misma degradación que la versión discordante del modo
+                // propio: error tipado (resolvedor_no_disponible) que las
+                // operaciones Openness responden como error JSON; el worker
+                // NO muere. Initialize() sin argumentos usa el selector por
+                // defecto (XML doc: "if null the matching assembly is
+                // selected").
+                ErrorDeConfiguracion =
+                    "resolvedor_no_disponible: el resolvedor Siemens falló al " +
+                    "inicializarse (" + exc.Message + "); comprueba la " +
+                    "instalación de TIA Portal V21/V21.1 (registro, procesos " +
+                    "en ejecución o variable de entorno TiaPortalLocation) o " +
+                    "usa --resolver=propio.";
+                Console.Error.WriteLine("TIA worker: " + ErrorDeConfiguracion);
+            }
         }
     }
 }
