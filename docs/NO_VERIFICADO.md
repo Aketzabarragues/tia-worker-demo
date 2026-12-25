@@ -260,3 +260,23 @@ ejecución, responde el tipo de error `api_no_verificada`. Estos son los casos:
   `siemens_tia_scripting` no está instalada y TIA no existe en Linux. La
   degradación por ausencia de la rueda se prueba parcialmente (mensaje),
   pero la coexistencia real es no verificada.
+
+## Artefactos generados en Linux (`artefactos/linux-64/`)
+
+- Los binarios de `artefactos/linux-64/` se generaron en Linux (x86-64)
+  y NO se han ejecutado en Windows:
+  - `TiaWorker.exe` es net48: en Linux NO arranca (`cannot execute binary
+    file: Exec format error`, exit 126; sin mono). Su arranque real en
+    Windows, junto a sus DLLs de runtime, tampoco está verificado (mismo
+    exe que el de `worker/bin/`: aquí no hay Windows).
+  - `demo` y `fake_worker` son binarios PyInstaller de LINUX: no sirven en
+    Windows. Los `demo.exe`/`fake_worker.exe` de Windows los genera
+    `scripts/build_windows.ps1` (PyInstaller no cross-compila) y tampoco
+    están probados aquí.
+- SÍ verificado en Linux: `fake_worker` responde a `ping` y `demo --fake`
+  ejecuta el flujo completo (lanza el worker falso, ping/portales/
+  proyecto_info, salida con exit 0) — salida literal en
+  `artefactos/linux-64/NOTAS.md`.
+- El worker compilado contra las referencias de `worker/ref/` NO puede
+  operar un TIA real de forma fiable (identidad de ensamblado fuerte, vía
+  c del README): en Windows hay que recompilar con `-ContraTiaReal`.

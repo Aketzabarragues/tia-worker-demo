@@ -67,6 +67,16 @@ Siemens (commits `8d8a690`, `1b99555`, `02eef2f` + docs).
     'Reference:<fichero>'" (`-v:diag`). Verificado: build verde 0/0, diag
     SIN conflictos, output sin `Siemens.Engineering.*`, fallo claro con
     `-p:UseTiaPortalReferenceStubs=false`. Docs + cerebro actualizados.
+  - Ronda de artefactos (2026-12-25): binarios generados y publicados en
+    `artefactos/linux-64/` — `TiaWorker.exe` net48 + sus DLLs de runtime
+    (el exe NO es autónomo: Newtonsoft + resolvedor Siemens + System.*),
+    `demo` y `fake_worker` (PyInstaller Linux; arranque y flujo completo
+    verificados en Linux) y `NOTAS.md`; `.gitignore` con excepción
+    `!artefactos/**`; fix en `tui.py` (la ruta congelada del fake worker
+    ahora depende de la plataforma: `fake_worker` sin extensión en
+    Linux); README (sección "Artefactos"), NO_VERIFICADO y NOTICE
+    (binarios empaquetados: CPython PSF, PyInstaller GPL+excepción,
+    Newtonsoft MIT) actualizados. NO ejecutados en Windows.
 
 ## 3) Decisiones técnicas
 
@@ -119,3 +129,6 @@ Siemens (commits `8d8a690`, `1b99555`, `02eef2f` + docs).
   `build_windows.ps1` (sin pwsh aquí: ni sintaxis validada).
 - Validar arranque del exe en Windows (`Exec format error` en Linux: no hay
   mono; el exe es net48).
+- Probar en Windows los artefactos de `artefactos/linux-64/`: arranque del
+  `TiaWorker.exe` junto a sus DLLs de runtime y, vía `build_windows.ps1`,
+  los `demo.exe`/`fake_worker.exe` (PyInstaller no cross-compila).

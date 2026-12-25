@@ -98,6 +98,23 @@ NO verificado aquí (no hay Windows ni TIA), y dos cosas pueden romperlo:
 La vía recomendada contra TIA real es (b): compilar contra la instalación
 real.
 
+## Artefactos
+
+[`artefactos/linux-64/`](artefactos/linux-64/) contiene los binarios
+generados en esta máquina (Linux x86-64), con sus notas en `NOTAS.md`:
+
+- `TiaWorker.exe` + sus DLLs de runtime: el worker net48 compilado contra
+  las referencias de `worker/ref/`. Se descarga y se usa en Windows, pero
+  **no puede operar un TIA real**: para eso hay que recompilarlo allí con
+  `scripts/build_windows.ps1 -ContraTiaReal` (vía b de arriba).
+- `demo` y `fake_worker`: binarios LINUX de la TUI y del worker falso
+  (PyInstaller; no se ejecutan en Windows).
+
+NO hay `.exe` de Windows para la TUI: PyInstaller no cross-compila; los
+`demo.exe`/`fake_worker.exe` de Windows los genera `build_windows.ps1` en
+la máquina del usuario. Nada de `artefactos/` se ha ejecutado en Windows:
+ver [`docs/NO_VERIFICADO.md`](docs/NO_VERIFICADO.md).
+
 ## Pruebas y lint
 
 ```sh

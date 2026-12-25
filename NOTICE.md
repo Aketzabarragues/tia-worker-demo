@@ -62,3 +62,19 @@ Las DLLs de compilación de `worker/ref/` (`Siemens.Engineering.Base.dll`,
 compile-only del proyecto de referencia MIT tia-portal-mcp (segunda bala de
 la sección anterior). Las DLLs reales de la API de Openness sólo existen en
 una instalación de TIA Portal y NUNCA se copian al output (Copy Local=false).
+
+## Binarios empaquetados (`artefactos/linux-64/`)
+
+- `demo` y `fake_worker` (PyInstaller 6.22.3, `--onefile`): embeben el
+  intérprete CPython 3.13.5 (Python Software Foundation License) y el
+  código de `demo_app` (únicamente biblioteca estándar; SIN paquetes de
+  terceros). El bootloader de PyInstaller es GPLv2-or-later con una
+  excepción especial que permite usarlo para construir y distribuir
+  programas no libres (incluidos los comerciales).
+- `TiaWorker.exe` NO es autónomo: se distribuye junto a las DLLs de
+  runtime que necesita — `Newtonsoft.Json.dll` 13.0.3 (MIT, © James
+  Newton-King) y las DLLs del resolvedor `Siemens.Collaboration.Net.*` con
+  sus dependencias `System.*.dll` (Royalty-free Siemens Software, sección
+  anterior; los paquetes `System.*` de Microsoft son MIT). Las DLLs de la
+  API de Openness (`Siemens.Engineering.*`) NO se distribuyen
+  (Copy Local=false).

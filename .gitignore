@@ -13,6 +13,9 @@ build/
 *.dll
 # Excepción: stubs de compilación versionados (atribución en NOTICE.md)
 !worker/ref/*.dll
+# Excepción: artefactos publicados (binarios generados en Linux; notas en
+# artefactos/linux-64/NOTAS.md)
+!artefactos/**
 
 # Worker C# (salidas de build en Windows)
 worker/bin/

@@ -26,6 +26,10 @@ read_if: Antes de explorar el repo o buscar un fichero.
 - `CHANGELOG.md` — Keep a Changelog: 0.1.0 publicada y sin publicar.
 - `.gitignore` — Python, build, `worker/bin|obj`, cerebro privado.
 - `global.json` — SDK .NET fijado para compilar el worker en Linux.
+- `artefactos/linux-64/` — Binarios generados en Linux y publicados (NO
+  ejecutados en Windows): `TiaWorker.exe` net48 + DLLs de runtime, `demo` y
+  `fake_worker` (PyInstaller Linux) y `NOTAS.md` con qué es cada uno y sus
+  límites. Excepción `!artefactos/**` en `.gitignore`.
 
 ### `python/` — Cliente, protocolo, worker falso y TUI (sólo biblioteca estándar)
 

@@ -47,10 +47,12 @@ def comando_worker(args: argparse.Namespace) -> list[str]:
         return [args.worker, "--permitir-escritura", "--permitir-crear"]
     if getattr(sys, "frozen", False):
         # Empaquetado con PyInstaller: no hay interprete para "-m"; se usa el
-        # fake_worker.exe que build_windows.ps1 deja junto a demo.exe.
-        falso = Path(sys.executable).parent / "fake_worker.exe"
+        # fake_worker que queda JUNTO al ejecutable (fake_worker.exe en
+        # Windows; en Linux el binario se llama fake_worker, sin extensión).
+        nombre = "fake_worker.exe" if sys.platform == "win32" else "fake_worker"
+        falso = Path(sys.executable).parent / nombre
         if not falso.exists():
-            print(f"ERROR: no se encontró {falso} junto a demo.exe", file=sys.stderr)
+            print(f"ERROR: no se encontró {falso}", file=sys.stderr)
             sys.exit(2)
         return [str(falso), "--permitir-escritura", "--permitir-crear"]
     return [sys.executable, "-m", "demo_app.fake_worker",
