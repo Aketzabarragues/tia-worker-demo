@@ -81,6 +81,11 @@ read_if: Antes de explorar el repo o buscar un fichero.
 - `ref/nuget/` — Fuentes citables de los paquetes de Siemens
   (`.targets`, READMEs, XML doc del resolver, `LICENSE_NuGet.org.md`,
   procedencia en `README.md`). Versionadas.
+- `tools/` — Herramientas de compilación versionadas para Windows SIN
+  SDK de .NET (~18 MB): `roslyn_net472/` (`csc.exe` + dependencias,
+  Microsoft.Net.Compilers.Toolset 5.13.0 MIT) y `ref_net48/` (mscorlib,
+  System, System.Core). Procedencia y subconjunto en `tools/README.md`;
+  licencias en NOTICE.md. Excepción `!worker/tools/**` en `.gitignore`.
 
 ### `docs/` — Contratos y verificación
 
@@ -96,5 +101,14 @@ read_if: Antes de explorar el repo o buscar un fichero.
   `worker/ref/` (SIN TIA, con aviso explícito); con `-ContraTiaReal` detecta
   TIA (registro `INSTALLPATH` + rutas por defecto) y compila contra la API
   real (falla si no está). UTF-8 con BOM. Empaquetado PyInstaller.
+- `compilar_sin_sdk.ps1` — Compila el worker con `csc` SIN SDK de .NET
+  (Roslyn net472 versionado): API real de TIA por defecto (registro +
+  rutas V21/V21.1), `-ContraReferencias` para `worker/ref/`; copia las DLLs
+  de runtime junto al exe. NO ejecutado en Windows.
+- `compilar_tui_windows.ps1` — PyInstaller: `demo.exe` + `fake_worker.exe`
+  en la misma carpeta (`-Destino`). NO ejecutado en Windows.
+- `preparar_windows.ps1` — Script único: TUI + worker SIN SDK, todo junto
+  en `dist\demo\` + resumen con la ruta exacta de `TiaWorker.exe`. NO
+  ejecutado en Windows.
 - `coexistencia.py` — Prueba opcional de coexistencia con
   `siemens_tia_scripting` (sólo Windows; degrada con mensaje claro).

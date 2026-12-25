@@ -8,21 +8,60 @@ Preparación común:
 
 ```powershell
 cd C:\ruta\a\tia-worker-demo
-# Compilar el worker (ver scripts/build_windows.ps1):
-#   por defecto, contra las referencias de worker/ref/ (SIN TIA):
-.\scripts\build_windows.ps1
-#   contra la API real de TIA instalado (máquina con TIA V21/V21.1):
-.\scripts\build_windows.ps1 -ContraTiaReal
-# La TUI se ejecuta desde el subdirectorio python\:
-cd python
+# Preparar los ejecutables SIN instalar el SDK de .NET (ver punto 0):
+.\scripts\preparar_windows.ps1
+# (requiere python + PyInstaller: python -m pip install pyinstaller)
+# Alternativa con SDK de .NET (msbuild/dotnet): .\scripts\build_windows.ps1
+#   (ver sección 0-alt).
 # Proyecto de PRUEBA COPIADO (nunca producción):
 # copia un proyecto .ap21 a C:\Proyectos\PruebaCopiado y ábrelo con TIA.
-cd ..
 ```
 
 Aviso: todas las escrituras son solo para un PROYECTO DE PRUEBA COPIADO.
 
-## 0. Compilar SIN TIA (para probar la TUI y el protocolo)
+## 0. Preparar los ejecutables (sin SDK de .NET)
+
+Comando único para una máquina Windows donde SOLO se puede instalar Python
+(NO msbuild, NO dotnet, NO Visual Studio):
+
+```powershell
+.\scripts\preparar_windows.ps1
+```
+
+Qué hace y dónde deja el resultado (`dist\demo\`, todo junto):
+
+1. `demo.exe` + `fake_worker.exe`: PyInstaller (la TUI congelada busca
+   `fake_worker.exe` junto a su ejecutable; por eso van en la misma carpeta).
+2. `TiaWorker.exe`: el worker C# net48 compilado con Roslyn directamente
+   (`csc`), SIN el SDK de .NET. El compilador (`worker/tools/roslyn_net472/`,
+   Microsoft.Net.Compilers.Toolset 5.13.0, MIT) y las reference assemblies de
+   net48 (`worker/tools/ref_net48/`) van versionados en el repo: no se
+   instala nada. Por defecto compila contra la API REAL de TIA (detección por
+   registro `INSTALLPATH` + rutas V21/V21.1); en una máquina SIN TIA usa
+   `-ContraReferencias` (compila contra `worker/ref/`: Sirve para probar la
+   TUI y el protocolo, NO para operar un TIA real — vía c del README).
+3. Copia `TiaWorker.exe` + sus DLLs de runtime (Newtonsoft.Json +
+   `Siemens.Collaboration.Net.*` y dependencias) a `dist\demo\` y verifica que
+   NO haya DLLs de la API de Openness (`Siemens.Engineering.*`) en dist.
+
+Al final imprime la RUTA EXACTA de `TiaWorker.exe`:
+
+```powershell
+.\dist\demo\demo.exe --fake
+.\dist\demo\demo.exe --worker "C:\ruta\a\tia-worker-demo\dist\demo\TiaWorker.exe" --resolver=propio
+# o desde el repo, con python instalado:
+cd python
+python -m demo_app.tui --worker "..\dist\demo\TiaWorker.exe" --resolver=propio
+```
+
+Los scripts (`preparar_windows.ps1`, `compilar_sin_sdk.ps1`,
+`compilar_tui_windows.ps1`) NO se han ejecutado en Windows (entorno de
+desarrollo Linux); la línea de compilación con `csc` sí se verificó en Linux
+(salida literal en NO_VERIFICADO.md).
+
+## 0-alt. Compilar con SDK de .NET (alternativa: msbuild/dotnet)
+
+### Compilar SIN TIA (para probar la TUI y el protocolo)
 
 El worker compila SIN TIA Portal instalado contra las referencias de
 `worker/ref/` (DLLs de compilación de la API Openness V21 21.0.0.0, MIT de
@@ -46,7 +85,7 @@ NO es operable contra un TIA real de forma fiable: la identidad de ensamblado
 fuerte de las referencias no está verificada contra las DLLs reales de
 Siemens (NO_VERIFICADO.md, vía c del README).
 
-### 0b. Compilar contra TIA real (máquina con TIA Portal V21 instalado)
+### Compilar contra TIA real (máquina con TIA Portal V21 instalado)
 
 Compilar contra las referencias sólo prueba sintaxis, namespaces y firmas: en
 Windows CON TIA Portal V21 instalado, compila contra la API REAL para

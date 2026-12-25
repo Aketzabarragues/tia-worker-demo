@@ -98,6 +98,64 @@ NO verificado aquí (no hay Windows ni TIA), y dos cosas pueden romperlo:
 La vía recomendada contra TIA real es (b): compilar contra la instalación
 real.
 
+## Preparar en Windows (sin SDK de .NET)
+
+Para una máquina Windows CON TIA Portal V21 donde solo se puede instalar
+Python (NO el SDK de .NET), hay un script único que genera TODO junto en
+`dist\demo\`:
+
+```powershell
+.\scripts\preparar_windows.ps1
+```
+
+Requisitos previos: Python 3 y PyInstaller (`python -m pip install
+pyinstaller`). Nada más: no hace falta msbuild, dotnet ni Visual Studio.
+
+Qué hace, paso a paso:
+
+1. `compilar_tui_windows.ps1`: empaqueta `demo.exe` (TUI) y
+   `fake_worker.exe` (worker falso) con PyInstaller en la MISMA carpeta
+   (la TUI congelada busca `fake_worker.exe` junto a su ejecutable).
+2. `compilar_sin_sdk.ps1`: compila el worker C# net48 con Roslyn
+   directamente (`csc`), SIN el SDK de .NET, contra la API REAL de TIA
+   (detección por registro `INSTALLPATH` + rutas V21/V21.1; `-RutaApiTia`
+   para forzar carpeta). El compilador y las reference assemblies de net48
+   van VERSIONADOS en el repo (`worker/tools/`, ~18 MB; Roslyn 5.13.0 MIT +
+   Microsoft.NETFramework.ReferenceAssemblies 1.0.3; procedencia en
+   `worker/tools/README.md`, licencias en NOTICE.md):
+   `worker/tools/roslyn_net472/csc.exe` corre en el .NET Framework 4.8 que
+   ya trae Windows, sin instalar runtime alguno. Copia al lado del exe sus
+   DLLs de runtime (Newtonsoft.Json + resolvedor Siemens); las DLLs de la
+   API de Openness NO se copian (las resuelve TIA en runtime).
+3. Copia `TiaWorker.exe` + DLLs a `dist\demo\` y verifica que no haya DLLs
+   de la API de Openness (`Siemens.Engineering.*`) en dist.
+
+Al final imprime la RUTA EXACTA de `TiaWorker.exe` para pasársela a la TUI:
+
+```powershell
+.\dist\demo\demo.exe --fake
+.\dist\demo\demo.exe --worker "C:\ruta\a\tia-worker-demo\dist\demo\TiaWorker.exe" --resolver=propio
+```
+
+Flags de `preparar_windows.ps1` (se delegan a los scripts individuales, que
+también pueden ejecutarse por separado):
+
+- `-ContraReferencias`: compila contra `worker/ref/` en vez de contra la
+  instalación de TIA (máquinas SIN TIA: sirve para probar la TUI y el
+  protocolo, NO para operar un TIA real — vía c de arriba).
+- `-RutaApiTia <dir>`: carpeta `PublicAPI\V21\net48` a usar en vez de la
+  detectada.
+- `-RutaRoslyn <dir>` / `-RutaRefAssemblies <dir>`: compilador/reference
+  assemblies alternativos en vez de los versionados.
+- `-Python <cmd>`: ejecutable de python si `python` no está en el PATH.
+
+Los tres scripts NO se han ejecutado en Windows (el entorno de desarrollo
+es Linux); la línea de compilación con `csc` sí se verificó en Linux:
+[`docs/NO_VERIFICADO.md`](docs/NO_VERIFICADO.md).
+
+`scripts/build_windows.ps1` sigue disponible para quien SÍ tenga el SDK de
+.NET (msbuild/dotnet) y prefiera el build oficial del csproj.
+
 ## Artefactos
 
 [`artefactos/linux-64/`](artefactos/linux-64/) contiene los binarios
@@ -111,9 +169,10 @@ generados en esta máquina (Linux x86-64), con sus notas en `NOTAS.md`:
   (PyInstaller; no se ejecutan en Windows).
 
 NO hay `.exe` de Windows para la TUI: PyInstaller no cross-compila; los
-`demo.exe`/`fake_worker.exe` de Windows los genera `build_windows.ps1` en
-la máquina del usuario. Nada de `artefactos/` se ha ejecutado en Windows:
-ver [`docs/NO_VERIFICADO.md`](docs/NO_VERIFICADO.md).
+`demo.exe`/`fake_worker.exe` de Windows los genera
+`scripts/preparar_windows.ps1` (o `build_windows.ps1`) en la máquina del
+usuario. Nada de `artefactos/` se ha ejecutado en Windows: ver
+[`docs/NO_VERIFICADO.md`](docs/NO_VERIFICADO.md).
 
 ## Pruebas y lint
 

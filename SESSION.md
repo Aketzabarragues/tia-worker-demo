@@ -13,7 +13,10 @@ Estado: repo PUBLICADO en GitHub (https://github.com/Aketzabarragues/tia-worker-
 rama `main`, publicación inicial `ee695aa`); CHANGELOG con la versión 0.1.0
 y cambios sin publicar. Ronda activa (2026-12-25): compilar SIN TIA
 instalado y modo `--resolver=siemens` con la API real del paquete NuGet de
-Siemens (commits `8d8a690`, `1b99555`, `02eef2f` + docs).
+Siemens (commits `8d8a690`, `1b99555`, `02eef2f` + docs). Ronda siguiente
+(2026-12-25): preparación de Windows SIN SDK de .NET para la máquina del
+usuario (solo puede instalar Python): `worker/tools/` + scripts
+`compilar_sin_sdk.ps1`, `compilar_tui_windows.ps1`, `preparar_windows.ps1`.
 
 ## 2) Cambios realizados
 
@@ -77,6 +80,40 @@ Siemens (commits `8d8a690`, `1b99555`, `02eef2f` + docs).
     Linux); README (sección "Artefactos"), NO_VERIFICADO y NOTICE
     (binarios empaquetados: CPython PSF, PyInstaller GPL+excepción,
     Newtonsoft MIT) actualizados. NO ejecutados en Windows.
+  - Ronda de preparación SIN SDK de .NET (2026-12-25, esta sesión): la
+    máquina del usuario (Windows + TIA V21) solo puede instalar Python, así
+    que msbuild/dotnet no son opción.
+    - `worker/tools/roslyn_net472/` (~14 MB): `csc.exe` + dependencias del
+    paquete NuGet `Microsoft.Net.Compilers.Toolset` 5.13.0 (MIT),
+    subdirectorio `tasks/net472/`. CLAVE: el Roslyn del SDK (`bincore/`) NO
+    sirve aquí — es net10.0 y necesita el runtime Microsoft.NETCore.App
+    (`csc.runtimeconfig.json` pide 10.0.16); el net472 del Toolset corre en
+    el .NET Framework 4.8 que ya trae Windows/TIA sin instalar runtime
+    alguno. Subconjunto mínimo en `worker/tools/README.md` (fuera: csc.rsp,
+    VB, scripting, VBCSCompiler, DiaSymReader.Native, localizaciones).
+    - `worker/tools/ref_net48/` (~4.3 MB): de
+    `Microsoft.NETFramework.ReferenceAssemblies.net48` 1.0.3 solo las 3
+    reference assemblies que usa el código (mscorlib, System, System.Core;
+    verificadas compilando el worker entero con esas 3).
+    - `scripts/compilar_sin_sdk.ps1`: compila los 7 `.cs` con `csc`
+    (`-noconfig -nostdlib+ -target:exe -langversion:latest
+    -subsystemversion:6.00`; 6.00 alinea el PE con msbuild, el default de
+    csc es 4.00). API real de TIA por defecto (registro INSTALLPATH + rutas
+    V21/V21.1, misma detección que build_windows.ps1); `-ContraReferencias`
+    usa `worker/ref/`. Newtonsoft y DLLs del resolvedor desde
+    `artefactos/linux-64/` (versionadas) con fallbacks. Copia al exe sus
+    DLLs de runtime; NO copia `Siemens.Engineering.*`.
+    - `scripts/compilar_tui_windows.ps1`: PyInstaller `demo.exe` +
+    `fake_worker.exe` en la misma carpeta (la TUI congelada ya busca
+    `fake_worker.exe` junto a `sys.executable` en win32: Python SIN tocar).
+    `scripts/preparar_windows.ps1`: TODO junto en `dist\demo\` + resumen con
+    la ruta exacta del exe (deja el modo en `$env:TIA_WORKER_MODO`).
+    - Verificación en Linux (literal en NO_VERIFICADO.md): compilación con
+    el `csc.dll` del SDK (mismos `-r:`/flags que arma el script, refs
+    versionadas) → exit 0 sin warnings, exe `PE32 executable for MS Windows
+    6.00`. El código NO depende del SDK (sin Nullable/ImplicitUsings/
+    GenerateAssemblyInfo). pytest 73 verdes, ruff limpio. Los scripts NO se
+    ejecutaron en Windows (sin pwsh aquí: ni sintaxis validada).
 
 ## 3) Decisiones técnicas
 
@@ -112,14 +149,27 @@ Siemens (commits `8d8a690`, `1b99555`, `02eef2f` + docs).
 - Escritura segura: `transaccion_iniciar` + `transaccion_revertir`
   (rollback, sin cambio persistente). Ciclo de vida: `LiberarPortal()`
   separado de `LiberarTodo()`.
+- Compilar en Windows SIN SDK = Roslyn net472 versionado
+  (`worker/tools/roslyn_net472/`, Microsoft.Net.Compilers.Toolset 5.13.0
+  MIT) + 3 reference assemblies net48 versionadas
+  (`worker/tools/ref_net48/`). NO el bincore del SDK (necesita runtime
+  .NET 10, que la máquina destino no puede instalar). El worker usa solo
+  mscorlib/System/System.Core + Newtonsoft + Siemens.*: por eso bastan 3
+  reference assemblies (verificado compilando). `-subsystemversion:6.00`
+  para alinear el PE con el build de msbuild. Fuentes de runtime DLLs:
+  `artefactos/linux-64/` (versionadas; mismas DLLs que el csproj copia al
+  output). Licencias citadas en NOTICE.md.
 
 ## 4) Pendientes / siguiente paso inmediato
 
-- En Windows con TIA V21: PRUEBAS_WINDOWS.md punto 0b (compilar contra API
-  real), punto 1 (`ping`/`portales` con AMBOS resolvedores — primera
-  verificación real de `Api.Global.Openness().Initialize()`), punto 8
-  (`build_windows.ps1` con y sin `-ContraTiaReal`; comprobar codificación UTF-8
-  de la salida) y resto del checklist; rellenar docs/RESULTADOS.md.
+- En Windows con TIA V21: PRUEBAS_WINDOWS.md punto 0
+  (`.\scripts\preparar_windows.ps1` — primera ejecución REAL de los scripts
+  sin SDK: comprobar detección de TIA por registro, compilación con el
+  `csc.exe` net472 versionado y codificación UTF-8 de la salida), punto 0-alt
+  (compilar contra API real con dotnet), punto 1 (`ping`/`portales` con
+  AMBOS resolvedores — primera verificación real de
+  `Api.Global.Openness().Initialize()`), punto 8 (`build_windows.ps1` con y
+  sin `-ContraTiaReal`) y resto del checklist; rellenar docs/RESULTADOS.md.
 - Verificar en Windows: restore/build con los dos paquetes de Siemens en
   ambos orígenes de referencias; binding redirects por dependencias
   transitivas del resolvedor; arranque real del exe.

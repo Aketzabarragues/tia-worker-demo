@@ -256,6 +256,52 @@ ejecución, responde el tipo de error `api_no_verificada`. Estos son los casos:
   Windows. El fallback msbuild/dotnet y el empaquetado PyInstaller (`demo.exe`)
   tampoco están probados. PyInstaller 6.22.3 existe en esta máquina Linux pero
   no puede cross-compilar a Windows.
+- `scripts/compilar_sin_sdk.ps1`, `scripts/compilar_tui_windows.ps1` y
+  `scripts/preparar_windows.ps1` NO se han ejecutado en Windows: aquí no hay
+  Windows ni siquiera pwsh (ni su sintaxis PowerShell está validada). Tampoco
+  se ha probado la detección de TIA por registro (`INSTALLPATH`), ni el
+  empaquetado PyInstaller a `.exe`, ni el arranque del exe que generan.
+- SÍ verificada en Linux la LÍNEA DE COMPILACIÓN con `csc` (la misma lista de
+  `-r:` y los mismos flags que arma `compilar_sin_sdk.ps1`, con las
+  reference assemblies versionadas de `worker/tools/ref_net48/`, las DLLs de
+  `worker/ref/` y las del resolvedor de `artefactos/linux-64/`): el worker
+  completo (los 7 `.cs`) compila sin errores ni warnings y el exe sale
+  `PE32 executable for MS Windows`. Comando y salida literales (compilador
+  Roslyn del SDK, `csc.dll` 5.9.0 con host .NET 10 — el `csc.exe` net472
+  versionado en `worker/tools/roslyn_net472/` es el MISMO frontend Roslyn
+  pero NO se ejecutó aquí: es un exe .NET Framework y en Linux no hay mono):
+
+  ```text
+  $ dotnet /usr/local/dotnet/sdk/10.0.405/Roslyn/bincore/csc.dll \
+      -nologo -noconfig -nostdlib+ -target:exe -langversion:latest \
+      -subsystemversion:6.00 -out:/tmp/opencode/salida/TiaWorker_csc.exe \
+      -r:worker/tools/ref_net48/mscorlib.dll -r:worker/tools/ref_net48/System.dll \
+      -r:worker/tools/ref_net48/System.Core.dll \
+      -r:artefactos/linux-64/Newtonsoft.Json.dll \
+      -r:worker/ref/Siemens.Engineering.Base.dll -r:worker/ref/Siemens.Engineering.Step7.dll \
+      -r:artefactos/linux-64/Siemens.Collaboration.Net.dll \
+      -r:artefactos/linux-64/Siemens.Collaboration.Net.CoreExtensions.dll \
+      -r:artefactos/linux-64/Siemens.Collaboration.Net.Logging.dll \
+      -r:artefactos/linux-64/Siemens.Collaboration.Net.OperatingSystem.Windows.dll \
+      -r:artefactos/linux-64/Siemens.Collaboration.Net.TiaPortal.Openness.Resolver.dll \
+      -r:artefactos/linux-64/Siemens.Collaboration.Net.Windows.Authentication.dll \
+      -r:artefactos/linux-64/System.CodeDom.dll \
+      -r:artefactos/linux-64/System.IO.FileSystem.AccessControl.dll \
+      -r:artefactos/linux-64/System.Security.AccessControl.dll \
+      -r:artefactos/linux-64/System.Security.Principal.Windows.dll \
+      worker/Program.cs worker/Protocolo.cs worker/Resolucion.cs \
+      worker/Operaciones/ContextoTia.cs worker/Operaciones/EscrituraOperaciones.cs \
+      worker/Operaciones/LecturaOperaciones.cs worker/Operaciones/OperacionBase.cs
+  exit=0
+  $ file /tmp/opencode/salida/TiaWorker_csc.exe
+  /tmp/opencode/salida/TiaWorker_csc.exe: PE32 executable for MS Windows 6.00 (console), Intel i386 Mono/.Net assembly, 3 sections
+  ```
+
+  Esto valida que el código del worker NO depende del SDK (ni de
+  `Nullable`/`ImplicitUsings`/`GenerateAssemblyInfo` del csproj): compila con
+  `csc` directo. NO valida que el `csc.exe` net472 versionado ejecute en
+  Windows (no hay mono aquí), ni que el exe resultante arranque en Windows
+  (mismo límite que el exe de msbuild: net48 sin mono).
 - `scripts/coexistencia.py` NO se ejecutó aquí: la rueda
   `siemens_tia_scripting` no está instalada y TIA no existe en Linux. La
   degradación por ausencia de la rueda se prueba parcialmente (mensaje),

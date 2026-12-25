@@ -19,6 +19,11 @@ Repo publicado: https://github.com/Aketzabarragues/tia-worker-demo.git
   stdin, resolvedores `propio`/`siemens`, operaciones de lectura y
   escritura). Compila en Linux contra las referencias de `worker/ref/` (MIT,
   NOTICE.md) SIN necesidad de TIA instalado; se ejecuta SOLO en Windows.
+  `worker/tools/` versiona el compilador Roslyn net472
+  (`roslyn_net472/`, Microsoft.Net.Compilers.Toolset 5.13.0 MIT — corre en
+  .NET Framework 4.8 sin runtime .NET) y las 3 reference assemblies net48
+  que usa el código (`ref_net48/`): permite compilar en Windows SIN SDK de
+  .NET (procedencia y subconjunto en `worker/tools/README.md`).
   Fuentes citables de los paquetes NuGet de Siemens en `worker/ref/nuget/`.
 - `docs/`: `PROTOCOLO.md` (fuente única del protocolo), `PRUEBAS_WINDOWS.md`
   (checklist de pruebas en Windows), `RESULTADOS.md` (plantilla en blanco),
@@ -27,6 +32,14 @@ Repo publicado: https://github.com/Aketzabarragues/tia-worker-demo.git
   referencias de `worker/ref/` sin TIA, con aviso explícito; con
   `-ContraTiaReal` detecta TIA y compila contra la API real) y
   `coexistencia.py` (prueba opcional con `siemens_tia_scripting`).
+- Preparar Windows SIN SDK de .NET (máquina destino con solo Python
+  instalable): `scripts/preparar_windows.ps1` lo hace todo junto en
+  `dist\demo\` (`demo.exe` + `fake_worker.exe` vía PyInstaller +
+  `TiaWorker.exe` vía `compilar_sin_sdk.ps1`, que compila con el Roslyn
+  net472 versionado contra la API real de TIA o `worker/ref/` con
+  `-ContraReferencias`). Los tres scripts NO se han ejecutado en Windows;
+  la línea de compilación con `csc` sí se verificó en Linux
+  (docs/NO_VERIFICADO.md).
 
 ## Convenciones
 

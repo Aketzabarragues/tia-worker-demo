@@ -63,6 +63,30 @@ compile-only del proyecto de referencia MIT tia-portal-mcp (segunda bala de
 la sección anterior). Las DLLs reales de la API de Openness sólo existen en
 una instalación de TIA Portal y NUNCA se copian al output (Copy Local=false).
 
+## Herramientas de compilación versionadas (`worker/tools/`)
+
+Binarios copiado al repo para poder compilar el worker en Windows SIN
+instalar el SDK de .NET (procedencia y subconjunto exacto en
+`worker/tools/README.md`):
+
+- **Roslyn** (`worker/tools/roslyn_net472/`, ~14 MB): extraído del paquete
+  NuGet `Microsoft.Net.Compilers.Toolset` 5.13.0 (subdirectorio
+  `tasks/net472/`), de Microsoft/.NET Foundation bajo **licencia MIT**
+  (`license type="expression"` MIT en su nuspec; el propio `csc.rsp` del
+  paquete cita "Licensed to the .NET Foundation under one or more
+  agreements. The .NET Foundation licenses this file to you under the MIT
+  license"). Texto MIT: https://licenses.nuget.org/MIT y el LICENSE del
+  repo https://github.com/dotnet/roslyn. Es el compilador `csc.exe` que
+  corre en .NET Framework 4.8 (sin runtime .NET Core).
+- **Reference assemblies de .NET Framework 4.8**
+  (`worker/tools/ref_net48/`, ~4.3 MB): `mscorlib.dll`, `System.dll` y
+  `System.Core.dll` (las únicas 3 que usa el código del worker) extraídas
+  del paquete NuGet `Microsoft.NETFramework.ReferenceAssemblies.net48`
+  1.0.3 (Microsoft; licencia MIT según su `licenseUrl`
+  https://github.com/Microsoft/dotnet/blob/master/LICENSE;
+  `requireLicenseAcceptance=false`). Son ensamblados de REFERENCIA
+  (compile-only), no el runtime.
+
 ## Binarios empaquetados (`artefactos/linux-64/`)
 
 - `demo` y `fake_worker` (PyInstaller 6.22.3, `--onefile`): embeben el

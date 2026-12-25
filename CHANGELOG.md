@@ -7,6 +7,25 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Added
 
+- 2026-12-25: Preparación de Windows SIN el SDK de .NET (máquina objetivo:
+  solo puede instalar Python): `worker/tools/` versiona el compilador
+  Roslyn net472 (`roslyn_net472/`, de Microsoft.Net.Compilers.Toolset
+  5.13.0, MIT — corre en el .NET Framework 4.8 que ya trae Windows, sin
+  runtime .NET) y las reference assemblies net48 que usa el worker
+  (`ref_net48/`: mscorlib, System, System.Core, de
+  Microsoft.NETFramework.ReferenceAssemblies 1.0.3). Nuevos scripts:
+  `compilar_sin_sdk.ps1` (compila el worker con `csc` directo contra la API
+  real de TIA —registro + rutas V21/V21.1— o contra `worker/ref/` con
+  `-ContraReferencias`; copia al lado las DLLs de runtime),
+  `compilar_tui_windows.ps1` (PyInstaller: `demo.exe` + `fake_worker.exe` en
+  la misma carpeta) y `preparar_windows.ps1` (lo hace TODO junto en
+  `dist\demo\` e imprime la ruta exacta de `TiaWorker.exe`). Verificado en
+  Linux la línea de compilación con `csc` (los 7 `.cs`, exit 0, exe PE32
+  6.00; salida literal en NO_VERIFICADO.md); los scripts NO se ejecutaron en
+  Windows. README (sección "Preparar en Windows (sin SDK de .NET)"),
+  PRUEBAS_WINDOWS (punto 0 = preparar los ejecutables; el build con dotnet
+  queda como 0-alt), NO_VERIFICADO y NOTICE (atribución Roslyn MIT +
+  reference assemblies) actualizados.
 - 2026-12-25: Compilación del worker SIN TIA Portal instalado: paquete
   NuGet `Siemens.Collaboration.Net.TiaPortal.Packages.Openness` 21.0.1765349347
   (fijado) como ÚNICA vía de referencias, con `SiemensEngineeringDirectory`
