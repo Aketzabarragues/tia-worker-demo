@@ -58,7 +58,7 @@ Siemens (commits `8d8a690`, `1b99555`, `02eef2f` + docs).
     TIA + 0b con TIA real; puntos 1/8/9), NO_VERIFICADO (resolver ya no es
     placeholder; qué sigue sin verificar), NOTICE (atribución Siemens AG),
     CHANGELOG y SESSION.
-  - Fix referencias (esta ronda, HASH_PENDIENTE): eliminados los
+  - Fix referencias (esta ronda, `d233e00`): eliminados los
     `<Reference>` manuales con HintPath del csproj; el paquete
     `Packages.Openness` queda como ÚNICA vía de referencias (comodín
     `$(SiemensEngineeringDirectory)\*.dll`, `.targets:41,48-50`). Antes las
