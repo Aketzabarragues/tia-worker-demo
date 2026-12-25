@@ -17,20 +17,23 @@ Repo publicado: https://github.com/Aketzabarragues/tia-worker-demo.git
   Linux), TUI. Sólo biblioteca estándar.
 - `worker/`: worker C# Openness V21 (ciclo de vida con rollback al cerrar
   stdin, resolvedores `propio`/`siemens`, operaciones de lectura y
-  escritura). Compila en Linux contra los stubs de `worker/ref/` (MIT,
-  NOTICE.md); se ejecuta SOLO en Windows con TIA Portal V21.
+  escritura). Compila en Linux contra las referencias de `worker/ref/` (MIT,
+  NOTICE.md) SIN necesidad de TIA instalado; se ejecuta SOLO en Windows.
+  Fuentes citables de los paquetes NuGet de Siemens en `worker/ref/nuget/`.
 - `docs/`: `PROTOCOLO.md` (fuente única del protocolo), `PRUEBAS_WINDOWS.md`
   (checklist de pruebas en Windows), `RESULTADOS.md` (plantilla en blanco),
   `NO_VERIFICADO.md` (lista honesta de lo no verificado).
-- `scripts/`: `build_windows.ps1` (detección de TIA + build contra API real
-  + empaquetado; falla si TIA no está) y `coexistencia.py` (prueba opcional
-  con `siemens_tia_scripting`).
+- `scripts/`: `build_windows.ps1` (por defecto compila contra las
+  referencias de `worker/ref/` sin TIA, con aviso explícito; con
+  `-ContraTiaReal` detecta TIA y compila contra la API real) y
+  `coexistencia.py` (prueba opcional con `siemens_tia_scripting`).
 
 ## Convenciones
 
 - Idioma: español; identificadores sin acentos y sin anglicismos.
 - Todo literal Openness del worker cita su referencia
-  (`reference-stubs/<fichero>:<línea>` o `probes/<probe>/Program.cs:<línea>`).
+  (`reference-stubs/<fichero>:<línea>`, `probes/<probe>/Program.cs:<línea>`
+  o las fuentes citables de los paquetes de Siemens en `worker/ref/nuget/`).
 - Un cambio de protocolo toca a la vez C#, Python, worker falso,
   `PROTOCOLO.md` y los tests de contrato; el fake reproduce el MISMO
   contrato de errores que el real.
@@ -52,11 +55,16 @@ Repo publicado: https://github.com/Aketzabarragues/tia-worker-demo.git
 
 - TIA Portal V21/V21.1 con la API pública de Openness (por defecto en
   `C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48`; el
-  csproj la detecta automáticamente).
-- Para probar `--resolver=siemens`: re-añadir al csproj los paquetes NuGet
-  `Siemens.Collaboration.Net.TiaPortal.Packages.Openness` y
-  `Siemens.Collaboration.Net.TiaPortal.Openness.Resolver` (no están
-  referenciados por defecto: duplicarían tipos con las referencias por
-  HintPath, CS0433).
-- Empaquetado de la TUI: `scripts/build_windows.ps1` (PyInstaller); requiere
-  TIA detectado, nunca empaqueta contra stubs en silencio.
+  csproj la detecta automáticamente) SOLO para operar un TIA real: el worker
+  TAMBIÉN compila SIN TIA instalado contra las referencias de `worker/ref/`
+  (paquete `Siemens.Collaboration.Net.TiaPortal.Packages.Openness` con
+  `SiemensEngineeringDirectory` al directorio de referencias; versiones
+  fijadas: Openness 21.0.1765349347, Openness.Resolver 2.0.1765367256).
+- El modo `--resolver=siemens` usa la API real del paquete
+  `Openness.Resolver` (`Api.Global.Openness().Initialize()`); sus DLLs
+  (`Siemens.Collaboration.Net.*`) van al output como dependencias de runtime.
+  No se ha ejecutado (sin Windows/TIA en el entorno de desarrollo):
+  `docs/NO_VERIFICADO.md`.
+- Empaquetado de la TUI: `scripts/build_windows.ps1` (PyInstaller); por
+  defecto compila contra las referencias (avisa de que NO es operable contra
+  un TIA real) y con `-ContraTiaReal` contra la instalación real.

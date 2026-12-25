@@ -10,16 +10,18 @@ read_if: Antes de explorar el repo o buscar un fichero.
 - Demo desechable: TUI Python delega TIA Portal en un worker C# (Openness
   V21, net48) por stdin/stdout, una línea JSON por mensaje. Fuente única del
   protocolo: `docs/PROTOCOLO.md`.
-- El worker compila en Linux contra los stubs de `worker/ref/` (MIT,
-  NOTICE.md) y sólo se ejecuta en Windows con TIA Portal V21. Lo no
-  verificado: `docs/NO_VERIFICADO.md`.
+- El worker compila en Linux contra las referencias de `worker/ref/` (MIT,
+  NOTICE.md) SIN necesidad de TIA Portal instalado (paquete NuGet de
+  Siemens con `SiemensEngineeringDirectory` al directorio de referencias) y
+  sólo se ejecuta en Windows. Lo no verificado: `docs/NO_VERIFICADO.md`.
 - El cerebro del proyecto publicado vive en `.operator-shared/` (esta
   partición: instrucciones, catálogo e índice).
 
 ## Project Index
 
 - `README.md` — Uso del demo (fake/real), pruebas, límites, remoto y cerebro.
-- `NOTICE.md` — Atribución MIT de totally-integrated-claude y tia-portal-mcp.
+- `NOTICE.md` — Atribución MIT de totally-integrated-claude y tia-portal-mcp
+  y de los paquetes NuGet de Siemens AG (licencia Royalty-free).
 - `SESSION.md` — Estado de sesión: objetivo, cambios, decisiones, pendientes.
 - `CHANGELOG.md` — Keep a Changelog: 0.1.0 publicada y sin publicar.
 - `.gitignore` — Python, build, `worker/bin|obj`, cerebro privado.
@@ -46,17 +48,20 @@ read_if: Antes de explorar el repo o buscar un fichero.
 
 ### `worker/` — Worker C# Openness V21 (net48, estilo SDK)
 
-- `TiaWorker.csproj` — Stubs vs API real (`UseTiaPortalReferenceStubs`,
-  `TiaPortalV21Dir` con default V21/V21.1), Newtonsoft.Json 13.0.3,
-  ReferenceAssemblies 1.0.3, target `ValidateTiaOpennessReferences`.
+- `TiaWorker.csproj` — Referencias por directorio (`UseTiaPortalReferenceStubs`,
+  `TiaPortalV21Dir` con default V21/V21.1) + paquetes de Siemens fijados
+  (`Packages.Openness` 21.0.1765349347 con `SiemensEngineeringDirectory` al
+  mismo directorio; `Openness.Resolver` 2.0.1765367256), Newtonsoft.Json
+  13.0.3, ReferenceAssemblies 1.0.3, target `ValidateTiaOpennessReferences`.
 - `Program.cs` — Ciclo de vida: AssemblyResolve como primera instrucción de
   `Main`, bucle en `EjecutarBucle` `[NoInlining]`, rollback en stdin
   cerrado / `ProcessExit` / `CancelKeyPress`; fallo fatal → stderr ≠ JSON.
 - `Protocolo.cs` — Serialización Newtonsoft (camelCase, ignorar nulos) y
   tipos de error (espejo de `demo_app/protocolo.py`).
-- `Resolucion.cs` — Resolvedores `propio` (registro `INSTALLPATH` + fallback
-  de ruta) y `siemens` (placeholder defensivo;
-  `resolvedor_no_disponible` si no determina la API).
+- `Resolucion.cs` — Resolvedores `propio` (AssemblyResolve manual, registro
+  `INSTALLPATH` + fallback de ruta) y `siemens` (API real del paquete NuGet:
+  `Api.Global.Openness().Initialize()`; degrada con
+  `resolvedor_no_disponible` si lanza).
 - `Operaciones/OperacionBase.cs` — Despacho de operaciones, contexto y
   transacciones.
 - `Operaciones/ContextoTia.cs` — Portal, conexión, `LiberarPortal` /
@@ -66,8 +71,11 @@ read_if: Antes de explorar el repo o buscar un fichero.
 - `Operaciones/EscrituraOperaciones.cs` — Transacciones, cambiar_propiedad
   (Name/Number, SetAttribute + rollback), crear_proyecto (portal headless).
 - `ref/Siemens.Engineering.Base.dll`, `ref/Siemens.Engineering.Step7.dll` —
-  Stubs binarios V21 (21.0.0.0) copiados de la referencia MIT; versionados:
-  son la base de la compilación en Linux.
+  DLLs de compilación V21 (21.0.0.0) del proyecto MIT tia-portal-mcp;
+  versionadas: son la base de la compilación en Linux.
+- `ref/nuget/` — Fuentes citables de los paquetes de Siemens
+  (`.targets`, READMEs, XML doc del resolver, `LICENSE_NuGet.org.md`,
+  procedencia en `README.md`). Versionadas.
 
 ### `docs/` — Contratos y verificación
 
@@ -79,8 +87,9 @@ read_if: Antes de explorar el repo o buscar un fichero.
 
 ### `scripts/` — Windows
 
-- `build_windows.ps1` — Detecta TIA (registro `INSTALLPATH` + rutas por
-  defecto), compila contra la API real y falla si TIA no está; empaquetado
-  PyInstaller.
+- `build_windows.ps1` — Por defecto compila contra las referencias de
+  `worker/ref/` (SIN TIA, con aviso explícito); con `-ContraTiaReal` detecta
+  TIA (registro `INSTALLPATH` + rutas por defecto) y compila contra la API
+  real (falla si no está). UTF-8 con BOM. Empaquetado PyInstaller.
 - `coexistencia.py` — Prueba opcional de coexistencia con
   `siemens_tia_scripting` (sólo Windows; degrada con mensaje claro).
