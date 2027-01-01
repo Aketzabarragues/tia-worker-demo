@@ -200,16 +200,18 @@ namespace TiaWorker.Operaciones
             {
                 CompilerResultMessage mensaje = mensajes[i]; // indexador this[int]
                 string descripcion = mensaje.Description;
-                if (descripcion != null &&
+                if (!string.IsNullOrWhiteSpace(descripcion) &&
                     descripcion.StartsWith("Compiling finished", StringComparison.Ordinal))
                 {
                     destino.Resumen = descripcion;
                 }
-                else if (mensaje.State == CompilerResultState.Error)
+                else if (!string.IsNullOrWhiteSpace(descripcion) &&
+                    mensaje.State == CompilerResultState.Error)
                 {
                     destino.Errores.Add(descripcion);
                 }
-                else if (mensaje.State == CompilerResultState.Warning)
+                else if (!string.IsNullOrWhiteSpace(descripcion) &&
+                    mensaje.State == CompilerResultState.Warning)
                 {
                     destino.Avisos.Add(descripcion);
                 }

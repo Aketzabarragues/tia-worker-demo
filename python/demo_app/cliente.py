@@ -12,6 +12,7 @@ import logging
 import queue
 import subprocess
 import threading
+import time
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -21,6 +22,10 @@ _EOF = object()  # centinela: el reader thread encontró fin de stdin del worker
 
 # nucleo/tia/servicio.py:60 AVISO_TIA_CERRADO (literal de la app).
 AVISO_TIA_CERRADO = "TIA Portal se ha cerrado o no responde"
+# Reintentos de 'conectar' cuando el propio conectar falla por timeout/muerte:
+# el pid solo viene de la peticion (todavia no hay pid recordado).
+_REINTENTOS_CONECTAR = 2
+_PAUSA_REINTENTO = 0.5
 _log = logging.getLogger(__name__)
 
 
@@ -253,6 +258,14 @@ class Cliente:
             if (
                 respuesta.error is not None
                 and respuesta.error.tipo in (p.TIMEOUT, p.WORKER_MUERTO)
+                and op == p.CONECTAR
+            ):
+                pid_peticion = (args or {}).get("pid")
+                if isinstance(pid_peticion, int) and not isinstance(pid_peticion, bool):
+                    respuesta = self._reintentar_conectar(pid_peticion, respuesta)
+            if (
+                respuesta.error is not None
+                and respuesta.error.tipo in (p.TIMEOUT, p.WORKER_MUERTO)
                 and op != p.CONECTAR
                 and self._pid_conectado is not None
             ):
@@ -272,6 +285,37 @@ class Cliente:
             ):
                 _log.warning("%s (pid recordado: %s)", AVISO_TIA_CERRADO, self._pid_conectado)
             return respuesta
+
+    def _reintentar_conectar(self, pid: int, original: p.Respuesta) -> p.Respuesta:
+        """Reintenta 'conectar' al pid de la peticion fallida.
+
+        El propio 'conectar' fallo por timeout/muerte, asi que no hay pid
+        recordado: se usa el pid que paso el llamador. Con exito guarda el
+        pid y devuelve la respuesta del reintento; si todos fallan, devuelve
+        el error original con el detalle del ultimo reintento anadido.
+        """
+        ultimo: p.Respuesta | None = None
+        for intento in range(_REINTENTOS_CONECTAR):
+            if intento:
+                time.sleep(_PAUSA_REINTENTO)
+            reconexion = self._reconectar(pid)
+            if reconexion.ok:
+                pid_nuevo = (reconexion.data or {}).get("pid")
+                self._pid_conectado = (
+                    pid_nuevo if isinstance(pid_nuevo, int)
+                    and not isinstance(pid_nuevo, bool) else pid
+                )
+                return reconexion
+            ultimo = reconexion
+        detalle = ultimo.error if ultimo is not None else None
+        assert original.error is not None
+        return p.respuesta_error(
+            original.id,
+            original.error.tipo,
+            original.error.mensaje
+            + f"; reconexión al pid {pid} falló: "
+            + (f"{detalle.tipo}: {detalle.mensaje}" if detalle else "sin detalle"),
+        )
 
     def _reconectar(self, pid: int) -> p.Respuesta:
         """Reenvía ``conectar`` al pid recordado en el worker relanzado.

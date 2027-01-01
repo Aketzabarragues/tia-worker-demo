@@ -107,6 +107,11 @@ namespace TiaWorker
 
             Console.CancelKeyPress += (sender, evento) =>
             {
+                // CTRL_C / CTRL_BREAK: liberar la sesion Openness antes de
+                // salir; Cancel=true toma el control (no se termina por
+                // defecto) y Exit dispara ProcessExit, cuya liberacion es
+                // idempotente gracias al lock de ContextoTia.
+                evento.Cancel = true;
                 contexto.LiberarTodo("cancel_key_press");
                 contexto.LiberarPortal(); // TiaPortal : IDisposable, Core.cs:229
                 Environment.Exit(1);

@@ -214,6 +214,48 @@ def test_reconexion_fallida_no_enmascara_el_timeout(tmp_path):
         assert "pid_no_encontrado" in respuesta.error.mensaje
 
 
+def test_conectar_colgado_se_reintenta_y_guarda_pid(tmp_path, caplog):
+    """El propio 'conectar' cuelga: el cliente reintenta con el pid de la
+    peticion (sin pid recordado) y, al tener exito, lo guarda."""
+    with Cliente(
+        comando_falso("--colgar-conectar", "2", "--estado-colgar",
+                      str(tmp_path / "estado")),
+        cwd=str(PYTHON_DIR),
+        timeout_default=0.5,
+    ) as c:
+        with caplog.at_level("WARNING", logger="demo_app.cliente"):
+            respuesta = c.enviar(p.CONECTAR, {"pid": 4321})
+        assert respuesta.ok is True, respuesta.error
+        assert respuesta.data["pid"] == 4321
+        assert c.pid_conectado == 4321
+        # El reintento tuvo exito: no debe salir el aviso de TIA cerrado.
+        assert "TIA Portal se ha cerrado" not in caplog.text
+        assert c.enviar(p.LISTAR_PLCS).ok is True
+
+
+def test_conectar_fallido_no_impide_reintentar_mas_tarde(tmp_path, caplog):
+    """Si todos los reintentos de 'conectar' fallan, el error lo dice y el
+    cliente queda usable: un 'conectar' posterior vuelve a intentarlo."""
+    with Cliente(
+        comando_falso("--colgar-conectar", "3", "--estado-colgar",
+                      str(tmp_path / "estado")),
+        cwd=str(PYTHON_DIR),
+        timeout_default=0.5,
+    ) as c:
+        with caplog.at_level("WARNING", logger="demo_app.cliente"):
+            respuesta = c.enviar(p.CONECTAR, {"pid": 4321})
+        assert respuesta.ok is False
+        assert respuesta.error is not None
+        assert respuesta.error.tipo == p.TIMEOUT
+        assert "reconexión al pid 4321 falló" in respuesta.error.mensaje
+        assert c.pid_conectado is None
+        assert "TIA Portal se ha cerrado" in caplog.text
+        # No queda bloqueado: el siguiente conectar (4.º intento) acierta.
+        siguiente = c.enviar(p.CONECTAR, {"pid": 4321})
+        assert siguiente.ok is True, siguiente.error
+        assert c.pid_conectado == 4321
+
+
 def test_enviar_relanza_si_el_worker_nunca_arrancó():
     c = cliente_falso()
     try:

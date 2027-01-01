@@ -831,6 +831,9 @@ UDT 0,17 s frente a 28,55 s).
   `Console.CancelKeyPress`. VERIFICADO el 2026-12-30 en Windows: tras un
   `TerminateProcess`, TIA deshizo el cambio no confirmado y el proyecto NO
   quedó bloqueado.
+- Matar el worker con `Stop-Process` (sin cierre limpio) puede dejar la
+  sesión Openness de TIA en estado zombi; el escenario de la Fase 3 debe
+  cerrar el worker de forma limpia (cerrando stdin) y no matarlo a la fuerza.
 
 ## Scripts de Windows
 

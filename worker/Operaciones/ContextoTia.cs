@@ -37,11 +37,17 @@ namespace TiaWorker.Operaciones
         // Serializa escrituras a stdout (respuestas del hilo principal,
         // eventos de progreso y respuesta de 'cancelar' del hilo lector).
         public readonly object BloqueoSalida = new object();
+        // Serializa LiberarTodo/LiberarPortal: ProcessExit y CancelKeyPress
+        // pueden dispararse mientras el hilo principal libera (fin de stdin),
+        // y un Dispose doble de la misma transaccion/portal no es seguro.
+        private readonly object _bloqueoLiberacion = new object();
 
         // Libera transacción y acceso SIN confirmar (= rollback). Idempotente:
         // lo llaman revertir, el fin de stdin y ProcessExit.
         public void LiberarTodo(string motivo)
         {
+            lock (_bloqueoLiberacion)
+            {
             Transaction transaccion = Transaccion;
             ExclusiveAccess acceso = Acceso;
             string texto = TextoTransaccion;
@@ -91,6 +97,7 @@ namespace TiaWorker.Operaciones
                         exc.Message + ")");
                 }
             }
+            }
         }
 
         // Libera el portal Openness: TiaPortal es IDisposable (Core.cs:229;
@@ -99,6 +106,8 @@ namespace TiaWorker.Operaciones
         // sesión sigue viva tras confirmar).
         public void LiberarPortal()
         {
+            lock (_bloqueoLiberacion)
+            {
             TiaPortal portal = Portal;
             Portal = null;
             Proyecto = null;
@@ -116,6 +125,7 @@ namespace TiaWorker.Operaciones
             {
                 Console.Error.WriteLine("TIA worker: error al liberar el portal (" +
                     exc.Message + ")");
+            }
             }
         }
     }

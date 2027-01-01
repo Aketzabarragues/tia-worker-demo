@@ -270,6 +270,8 @@ class FakeWorker:
         self.linea_invalida: bool = args.linea_invalida
         self.morir_despues: bool = args.morir_despues
         self.simular_fallo_silencioso: bool = args.simular_fallo_silencioso
+        self.colgar_conectar: int = getattr(args, "colgar_conectar", 0)
+        self.estado_colgar: str | None = getattr(args, "estado_colgar", None)
         self.conectado_pid: int | None = None
         self.transaccion: dict[str, Any] | None = None
         self.bloques = copy.deepcopy(_BLOQUES_INICIALES)
@@ -378,6 +380,19 @@ class FakeWorker:
         return {"procesos": copy.deepcopy(self.portales)}
 
     def op_conectar(self, args: dict[str, Any]) -> dict[str, Any]:
+        # Cuelga las primeras N conexiones (contador en fichero, que
+        # sobrevive al relanzamiento del worker): simula un conectar
+        # colgado contra TIA zombi. El cliente debe reintentarlo.
+        if self.colgar_conectar and self.estado_colgar:
+            try:
+                with open(self.estado_colgar, encoding="utf-8") as fichero:
+                    n = int(fichero.read()) + 1
+            except (OSError, ValueError):
+                n = 1
+            with open(self.estado_colgar, "w", encoding="utf-8") as fichero:
+                fichero.write(str(n))
+            if n <= self.colgar_conectar:
+                time.sleep(5)
         pid = args["pid"]
         if not isinstance(pid, int) or isinstance(pid, bool):
             raise ErrorFake(p.PARAMETROS_INVALIDOS, "'pid' debe ser un entero")
@@ -1421,6 +1436,11 @@ def _parsear_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--simular-fallo-silencioso", action="store_true",
                         help="cambiar_propiedad acepta la escritura pero no la aplica "
                              "(el releer detecta fallo_silencioso, como en TIA real)")
+    parser.add_argument("--colgar-conectar", type=int, default=0,
+                        help="cuantas primeras 'conectar' cuelgan 5 s "
+                             "(contador persistente en --estado-colgar)")
+    parser.add_argument("--estado-colgar", default=None,
+                        help="fichero contador para --colgar-conectar")
     return parser.parse_args(argv)
 
 
