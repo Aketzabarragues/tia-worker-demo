@@ -34,6 +34,21 @@ LISTAR_COPIAS_MAESTRAS = "listar_copias_maestras"
 ABRIR_BIBLIOTECA = "abrir_biblioteca"
 ESCANEAR_TABLAS_TAGS = "escanear_tablas_tags"
 ESCANEAR_TIPOS_USUARIO = "escanear_tipos_usuario"
+# --- Fase 2: replica de zc_suite/tia_ops ---
+LEER_BLOQUES = "leer_bloques"
+APLICAR_CAMBIOS = "aplicar_cambios"
+COMPILAR_PLC = "compilar_plc"
+COMPILAR_BLOQUES = "compilar_bloques"
+LEER_CONSTANTES = "leer_constantes"
+CAMBIAR_VALOR = "cambiar_valor"
+RENOMBRAR_CONSTANTE = "renombrar_constante"
+EXPORTAR_BLOQUES = "exportar_bloques"
+EXPORTAR_TABLAS = "exportar_tablas"
+IMPORTAR_BLOQUES = "importar_bloques"
+IMPORTAR_TABLAS = "importar_tablas"
+ABRIR_PROYECTO = "abrir_proyecto"
+CANCELAR = "cancelar"
+ESCANEAR_TIPOS_DE_USUARIO = "escanear_tipos_de_usuario"
 
 # --- Operaciones de escritura (solo con --permitir-escritura) ---
 TRANSACCION_INICIAR = "transaccion_iniciar"
@@ -67,6 +82,17 @@ OPS_LECTURA = (
     ABRIR_BIBLIOTECA,
     ESCANEAR_TABLAS_TAGS,
     ESCANEAR_TIPOS_USUARIO,
+    ESCANEAR_TIPOS_DE_USUARIO,
+    LEER_BLOQUES,
+    COMPILAR_PLC,
+    COMPILAR_BLOQUES,
+    LEER_CONSTANTES,
+    EXPORTAR_BLOQUES,
+    EXPORTAR_TABLAS,
+    IMPORTAR_BLOQUES,
+    IMPORTAR_TABLAS,
+    ABRIR_PROYECTO,
+    CANCELAR,
 )
 
 OPS_ESCRITURA = (
@@ -79,6 +105,9 @@ OPS_ESCRITURA = (
     VCI_SINCRONIZAR,
     VCI_DESASIGNAR,
     INSERTAR_COPIA_MAESTRA,
+    APLICAR_CAMBIOS,
+    CAMBIAR_VALOR,
+    RENOMBRAR_CONSTANTE,
 )
 
 TODAS_LAS_OPS = OPS_LECTURA + OPS_ESCRITURA
@@ -108,6 +137,20 @@ ARGS_REQUERIDOS: dict[str, tuple[str, ...]] = {
     ABRIR_BIBLIOTECA: ("ruta",),
     ESCANEAR_TABLAS_TAGS: ("plc",),
     ESCANEAR_TIPOS_USUARIO: ("plc",),
+    ESCANEAR_TIPOS_DE_USUARIO: ("plc",),
+    LEER_BLOQUES: ("plc", "nombres"),
+    APLICAR_CAMBIOS: ("plc", "bloque", "cambios"),
+    COMPILAR_PLC: ("plc",),
+    COMPILAR_BLOQUES: ("plc", "nombres"),
+    LEER_CONSTANTES: ("plc", "tabla"),
+    CAMBIAR_VALOR: ("plc", "tabla", "nombre", "valor"),
+    RENOMBRAR_CONSTANTE: ("plc", "tabla", "nombre", "nuevo_nombre"),
+    EXPORTAR_BLOQUES: ("plc", "destino"),
+    EXPORTAR_TABLAS: ("plc", "destino", "mantener_estructura"),
+    IMPORTAR_BLOQUES: ("plc", "origen"),
+    IMPORTAR_TABLAS: ("plc", "origen"),
+    ABRIR_PROYECTO: ("ruta",),
+    CANCELAR: (),
     # carpeta_relativa y tipo_objeto opcionales: carpeta_relativa es la
     # ruta relativa REAL dentro del workspace; tipo_objeto es "bloque"
     # (por defecto), "tabla" o "udt" y 'bloque' es el nombre del objeto.
@@ -138,6 +181,11 @@ MENSAJE_INVALIDO = "mensaje_invalido"
 RESOLVEDOR_NO_DISPONIBLE = "resolvedor_no_disponible"
 API_NO_VERIFICADA = "api_no_verificada"
 ERROR_INTERNO = "error_interno"
+OCUPADO = "ocupado"
+CANCELADO = "cancelado"
+TABLA_NO_ENCONTRADA = "tabla_no_encontrada"
+CONSTANTE_NO_ENCONTRADA = "constante_no_encontrada"
+SIN_PROYECTO = "sin_proyecto"
 
 # Todos los tipos de error que puede devolver el WORKER: mismo conjunto que
 # worker/Protocolo.cs:TiposError. tests/test_protocolo.py compara ambos
@@ -160,6 +208,11 @@ TIPOS_ERROR_WORKER = (
     MENSAJE_INVALIDO,
     OPERACION_DESCONOCIDA,
     ERROR_INTERNO,
+    OCUPADO,
+    CANCELADO,
+    TABLA_NO_ENCONTRADA,
+    CONSTANTE_NO_ENCONTRADA,
+    SIN_PROYECTO,
 )
 
 # Tipos de error que genera el CLIENTE (no el worker).
@@ -260,6 +313,11 @@ def serializar_respuesta(respuesta: Respuesta) -> str:
             "error": {"tipo": error.tipo, "mensaje": error.mensaje},
         }
     return json.dumps(cuerpo, ensure_ascii=False)
+
+
+def es_evento_progreso(data: Any) -> bool:
+    """True si el dict descodificado es un evento de progreso, no respuesta."""
+    return isinstance(data, dict) and data.get("evento") == "progreso"
 
 
 def parsear_respuesta(linea: str) -> Respuesta:

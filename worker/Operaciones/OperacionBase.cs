@@ -71,6 +71,32 @@ namespace TiaWorker.Operaciones
 
         // En modo siemens con el resolvedor no determinable, las operaciones
         // que tocan Openness devuelven error claro en vez de morir.
+        // Fase 2 (progreso): evento SIN respuesta final, escrito en stdout
+        // antes de la respuesta de la operacion. El cliente lo reconoce por
+        // el campo "evento" presente y lo entrega al callback (ver
+        // docs/PROTOCOLO.md). Forma: {"evento":"progreso","id":...,
+        // "actual":n,"total":m,"texto":"..."}.
+        protected void EmitirProgreso(Peticion peticion, int actual, int total, string texto)
+        {
+            string linea = "{\"evento\":\"progreso\",\"id\":" + peticion.Id +
+                ",\"actual\":" + actual + ",\"total\":" + total +
+                ",\"texto\":\"" + (texto ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"}";
+            Console.Out.WriteLine(linea);
+            Console.Out.Flush();
+        }
+
+        // Fase 2 (cancelacion): se consulta ENTRE elementos de un lote,
+        // nunca a mitad de elemento. Compilar no es cancelable.
+        protected void ComprobarCancelacion()
+        {
+            if (Contexto.Cancelado)
+            {
+                Contexto.Cancelado = false;
+                throw new ErrorWorkerExcepcion(TiposError.Cancelado,
+                    "El trabajo fue cancelado.");
+            }
+        }
+
         protected void ExigirResolvedor()
         {
             if (Resolucion.ErrorDeConfiguracion != null)

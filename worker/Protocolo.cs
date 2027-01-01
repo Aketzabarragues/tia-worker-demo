@@ -59,6 +59,22 @@ namespace TiaWorker
         public const string InsertarCopiaMaestra = "insertar_copia_maestra";
         public const string EscanearTablasTags = "escanear_tablas_tags";
         public const string EscanearTiposUsuario = "escanear_tipos_usuario";
+        // Fase 2: replica de zc_suite/tia_ops (una operacion por funcion).
+        public const string LeerBloques = "leer_bloques";
+        public const string AplicarCambios = "aplicar_cambios";
+        public const string CompilarPlc = "compilar_plc";
+        public const string CompilarBloques = "compilar_bloques";
+        public const string LeerConstantes = "leer_constantes";
+        public const string CambiarValor = "cambiar_valor";
+        public const string RenombrarConstante = "renombrar_constante";
+        public const string ExportarBloques = "exportar_bloques";
+        public const string ExportarTablas = "exportar_tablas";
+        public const string ImportarBloques = "importar_bloques";
+        public const string ImportarTablas = "importar_tablas";
+        public const string AbrirProyecto = "abrir_proyecto";
+        public const string Cancelar = "cancelar";
+        // Alias del nombre de la app (bloques.py:164 escanear_tipos_de_usuario).
+        public const string EscanearTiposDeUsuario = "escanear_tipos_de_usuario";
 
         public static readonly JsonSerializerSettings Opciones = new JsonSerializerSettings
         {
@@ -251,5 +267,10 @@ namespace TiaWorker
         public const string MensajeInvalido = "mensaje_invalido";
         public const string OperacionDesconocida = "operacion_desconocida";
         public const string ErrorInterno = "error_interno";
+        public const string Ocupado = "ocupado";
+        public const string Cancelado = "cancelado";
+        public const string TablaNoEncontrada = "tabla_no_encontrada";
+        public const string ConstanteNoEncontrada = "constante_no_encontrada";
+        public const string SinProyecto = "sin_proyecto";
     }
 }

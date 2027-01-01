@@ -168,11 +168,29 @@ namespace TiaWorker.Operaciones
                 plcs.Add(new Dictionary<string, object>
                 {
                     ["nombre"] = plc.Software.Name, // PlcSoftware.Name: Software.cs:52
+                    // zc proyecto.py:102-110 _designacion (ShortDesignation,
+                    // "" si no hay): lectura tolerante, sin tumbar el listado.
+                    ["designacion"] = DesignacionDe(plc.Software),
                     ["grupo"] = plc.Grupo,
                     ["ruta"] = plc.Ruta,
                 });
             }
             return new Dictionary<string, object> { ["plcs"] = plcs };
+        }
+
+        private static string DesignacionDe(PlcSoftware software)
+        {
+            try
+            {
+                object valor = ((IEngineeringObject)software).GetAttribute("ShortDesignation");
+                string texto = Convert.ToString(valor);
+                return string.Equals(texto, "no value", StringComparison.OrdinalIgnoreCase)
+                    ? string.Empty : (texto ?? string.Empty).Trim();
+            }
+            catch (Exception)
+            {
+                return string.Empty;
+            }
         }
 
         public object ListarDispositivos()
@@ -253,7 +271,9 @@ namespace TiaWorker.Operaciones
             return respuesta;
         }
 
-        private static JObject DtoBloque(PlcBlock bloque, string ruta, FallosDeAtributos fallos)
+        // internal: Bloques.cs (leer_bloques) reutiliza el MISMO DTO que
+        // escanear_bloques (zc bloques.py:133-162, _dto :373-390).
+        internal static JObject DtoBloque(PlcBlock bloque, string ruta, FallosDeAtributos fallos)
         {
             string nombre = bloque.Name; // Blocks.cs:71
             string lenguaje = bloque.ProgrammingLanguage.ToString(); // Blocks.cs:73
@@ -508,7 +528,7 @@ namespace TiaWorker.Operaciones
         // se CUENTAN por atributo y por objeto y se informan UNA sola vez al
         // final de la operacion. Sin esto, 116 tipos x 4 atributos = 464
         // lineas (260 s en V21, ver docs/NO_VERIFICADO.md).
-        private sealed class FallosDeAtributos
+        internal sealed class FallosDeAtributos
         {
             private readonly Dictionary<string, int> _porAtributo =
                 new Dictionary<string, int>(StringComparer.Ordinal);

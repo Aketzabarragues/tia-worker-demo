@@ -31,6 +31,7 @@
 // (TerminateProcess) no puede interceptarse: TIA Portal deshace lo no
 // confirmado por su cuenta al perder la sesión de Openness.
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -96,6 +97,11 @@ namespace TiaWorker
             };
             var lecturas = new LecturaOperaciones(contexto);
             var escrituras = new EscrituraOperaciones(contexto);
+            var bloques = new BloquesOperaciones(contexto, escrituras);
+            var constantes = new ConstantesOperaciones(contexto);
+            var compilaciones = new CompilarOperaciones(contexto);
+            var exportarImportar = new ExportarImportarOperaciones(contexto);
+            var proyectos = new ProyectoOperaciones(contexto);
 
             Console.CancelKeyPress += (sender, evento) =>
             {
@@ -130,7 +136,8 @@ namespace TiaWorker
                     {
                         continue;
                     }
-                    Respuesta respuesta = Procesar(linea, lecturas, escrituras);
+                    Respuesta respuesta = Procesar(linea, lecturas, escrituras,
+                        bloques, constantes, compilaciones, exportarImportar, proyectos);
                     Console.Out.WriteLine(Protocolo.SerializarRespuesta(respuesta)); // Program.cs:61
                     Console.Out.Flush(); // Program.cs:62
                 }
@@ -171,7 +178,10 @@ namespace TiaWorker
 
         // UN error por petición: respuesta de error, el worker NO muere.
         private static Respuesta Procesar(
-            string linea, LecturaOperaciones lecturas, EscrituraOperaciones escrituras)
+            string linea, LecturaOperaciones lecturas, EscrituraOperaciones escrituras,
+            BloquesOperaciones bloques, ConstantesOperaciones constantes,
+            CompilarOperaciones compilaciones, ExportarImportarOperaciones exportarImportar,
+            ProyectoOperaciones proyectos)
         {
             Peticion peticion;
             try
@@ -190,7 +200,8 @@ namespace TiaWorker
 
             try
             {
-                object data = Despatch(peticion, lecturas, escrituras);
+                object data = Despatch(peticion, lecturas, escrituras, bloques,
+                    constantes, compilaciones, exportarImportar, proyectos, contexto);
                 return Respuesta.Exito(peticion.Id, data);
             }
             catch (ErrorWorkerExcepcion exc)
@@ -206,7 +217,10 @@ namespace TiaWorker
         }
 
         private static object Despatch(
-            Peticion peticion, LecturaOperaciones lecturas, EscrituraOperaciones escrituras)
+            Peticion peticion, LecturaOperaciones lecturas, EscrituraOperaciones escrituras,
+            BloquesOperaciones bloques, ConstantesOperaciones constantes,
+            CompilarOperaciones compilaciones, ExportarImportarOperaciones exportarImportar,
+            ProyectoOperaciones proyectos, ContextoTia contexto)
         {
             switch (peticion.Op)
             {
@@ -238,6 +252,22 @@ namespace TiaWorker
                 case Protocolo.InsertarCopiaMaestra: return escrituras.InsertarCopiaMaestra(peticion);
                 case Protocolo.EscanearTablasTags: return lecturas.EscanearTablasTags(peticion);
                 case Protocolo.EscanearTiposUsuario: return lecturas.EscanearTiposUsuario(peticion);
+                case Protocolo.EscanearTiposDeUsuario: return lecturas.EscanearTiposUsuario(peticion);
+                case Protocolo.LeerBloques: return bloques.LeerBloques(peticion);
+                case Protocolo.AplicarCambios: return bloques.AplicarCambios(peticion);
+                case Protocolo.CompilarPlc: return compilaciones.CompilarPlc(peticion);
+                case Protocolo.CompilarBloques: return compilaciones.CompilarBloques(peticion);
+                case Protocolo.LeerConstantes: return constantes.LeerConstantes(peticion);
+                case Protocolo.CambiarValor: return constantes.CambiarValor(peticion);
+                case Protocolo.RenombrarConstante: return constantes.RenombrarConstante(peticion);
+                case Protocolo.ExportarBloques: return exportarImportar.ExportarBloques(peticion);
+                case Protocolo.ExportarTablas: return exportarImportar.ExportarTablas(peticion);
+                case Protocolo.ImportarBloques: return exportarImportar.ImportarBloques(peticion);
+                case Protocolo.ImportarTablas: return exportarImportar.ImportarTablas(peticion);
+                case Protocolo.AbrirProyecto: return proyectos.AbrirProyecto(peticion);
+                case Protocolo.Cancelar:
+                    contexto.Cancelado = true;
+                    return new Dictionary<string, object> { ["cancelado"] = true };
                 default:
                     throw new ErrorWorkerExcepcion(TiposError.OperacionDesconocida,
                         "operación desconocida: " + peticion.Op);

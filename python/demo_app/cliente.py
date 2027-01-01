@@ -7,15 +7,21 @@ operación), reinicio del worker ante timeout o muerte, y cierre limpio.
 from __future__ import annotations
 
 import contextlib
+import json
+import logging
 import queue
 import subprocess
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from demo_app import protocolo as p
 
 _EOF = object()  # centinela: el reader thread encontró fin de stdin del worker
+
+# nucleo/tia/servicio.py:60 AVISO_TIA_CERRADO (literal de la app).
+AVISO_TIA_CERRADO = "TIA Portal se ha cerrado o no responde"
+_log = logging.getLogger(__name__)
 
 
 class ErrorCliente(Exception):
@@ -40,6 +46,10 @@ class Cliente:
         self._stderr = stderr  # None = hereda el stderr del proceso padre
         self._cwd = cwd
         self._lock = threading.RLock()
+        # Ocupado: una sola peticion en curso; la segunda (otro hilo) recibe
+        # error tipado 'ocupado' en vez de esperar (nucleo/tia/servicio.py:407).
+        self._lock_envio = threading.Lock()
+        self._callback_progreso: Callable[[dict[str, Any]], None] | None = None
         self._proc: subprocess.Popen[str] | None = None
         self._cola: queue.Queue[Any] = queue.Queue()
         self._siguiente_id = 0
@@ -143,6 +153,15 @@ class Cliente:
 
     # --- API pública ---
 
+    def poner_callback_progreso(
+        self, callback: Callable[[dict[str, Any]], None] | None
+    ) -> None:
+        """Callback para eventos {"evento": "progreso", ...} del worker."""
+        self._callback_progreso = callback
+
+    def ocupado(self) -> bool:
+        return self._lock_envio.locked()
+
     def enviar(
         self, op: str, args: dict[str, Any] | None = None, timeout: float | None = None
     ) -> p.Respuesta:
@@ -156,6 +175,18 @@ class Cliente:
         falla, el error original se devuelve igual (con el motivo del
         fallo de reconexión añadido al mensaje).
         """
+        if not self._lock_envio.acquire(blocking=False):
+            return p.respuesta_error(
+                None, p.OCUPADO, "Hay un trabajo en curso: Espera a que termine."
+            )
+        try:
+            return self._enviar_con_reconexion(op, args, timeout)
+        finally:
+            self._lock_envio.release()
+
+    def _enviar_con_reconexion(
+        self, op: str, args: dict[str, Any] | None = None, timeout: float | None = None
+    ) -> p.Respuesta:
         with self._lock:
             respuesta = self._enviar_una_vez(op, args, timeout)
             if respuesta.ok and op == p.CONECTAR:
@@ -178,6 +209,11 @@ class Cliente:
                         + f"; reconexión al pid {self._pid_conectado} falló: "
                         + (f"{detalle.tipo}: {detalle.mensaje}" if detalle else "sin detalle"),
                     )
+            if respuesta.error is not None and respuesta.error.tipo in (
+                p.TIMEOUT,
+                p.WORKER_MUERTO,
+            ):
+                _log.warning("%s (pid recordado: %s)", AVISO_TIA_CERRADO, self._pid_conectado)
             return respuesta
 
     def _reconectar(self, pid: int) -> p.Respuesta:
@@ -213,22 +249,30 @@ class Cliente:
             )
 
         espera = float(timeout) if timeout is not None else self._espera_para(op)
-        try:
-            elemento = self._cola.get(timeout=espera)
-        except queue.Empty:
-            self._matar()
-            self._arrancar()
-            return p.respuesta_error(
-                id_, p.TIMEOUT, f"timeout de {espera:g}s en {op!r}; worker reiniciado"
-            )
-
-        if elemento is _EOF:
-            self._matar()
-            self._arrancar()
-            return p.respuesta_error(
-                id_, p.WORKER_MUERTO, f"el worker murió procesando {op!r}"
-            )
-
+        while True:
+            try:
+                elemento = self._cola.get(timeout=espera)
+            except queue.Empty:
+                self._matar()
+                self._arrancar()
+                return p.respuesta_error(
+                    id_, p.TIMEOUT, f"timeout de {espera:g}s en {op!r}; worker reiniciado"
+                )
+            if elemento is _EOF:
+                self._matar()
+                self._arrancar()
+                return p.respuesta_error(
+                    id_, p.WORKER_MUERTO, f"el worker murió procesando {op!r}"
+                )
+            try:
+                crudo = json.loads(elemento)
+            except json.JSONDecodeError as exc:
+                return p.respuesta_error(id_, p.RESPUESTA_INVALIDA, f"JSON mal formado: {exc}")
+            if p.es_evento_progreso(crudo):
+                if self._callback_progreso is not None:
+                    self._callback_progreso(crudo)
+                continue
+            break
         try:
             respuesta = p.parsear_respuesta(elemento)
         except p.ErrorProtocolo as exc:

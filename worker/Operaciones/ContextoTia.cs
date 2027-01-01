@@ -31,6 +31,8 @@ namespace TiaWorker.Operaciones
         public ExclusiveAccess Acceso { get; set; }
         public Transaction Transaccion { get; set; }
         public string TextoTransaccion { get; set; }
+        // Fase 2 (cancelar): bandera que los lotes consultan ENTRE elementos.
+        public bool Cancelado { get; set; }
 
         // Libera transacción y acceso SIN confirmar (= rollback). Idempotente:
         // lo llaman revertir, el fin de stdin y ProcessExit.
