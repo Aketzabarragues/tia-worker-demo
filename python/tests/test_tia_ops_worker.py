@@ -251,7 +251,7 @@ def test_traducciones_sdk_por_entrada():
         TRADUCCIONES_SDK[0][1]
     assert mensaje_operador(Exception("OpennessAccessException: denied")) == \
         TRADUCCIONES_SDK[1][1]
-    assert mensaje_operador(Exception("otra cosa")) == "Exception: otra cosa"
+    assert mensaje_operador(Exception("otra cosa")) == "otra cosa"
 
 
 def test_ocupado_segunda_peticion():

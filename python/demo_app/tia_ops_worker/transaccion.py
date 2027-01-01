@@ -46,7 +46,7 @@ def transaccion(cliente: Any, texto: str) -> Iterator[None]:
             raise
         raise TransaccionError(
             f"Fallo de la operacion en la transaccion '{texto}': "
-            f"{type(exc).__name__}: {exc}. Rollback NO completado ({detalle}): "
+            f"{exc}. Rollback NO completado ({detalle}): "
             "el proyecto puede haber quedado a medias.") from exc
     respuesta = cliente.enviar(p.TRANSACCION_CONFIRMAR)
     if respuesta.ok:

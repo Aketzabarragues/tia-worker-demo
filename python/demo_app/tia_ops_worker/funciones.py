@@ -37,14 +37,32 @@ TRADUCCIONES_SDK: tuple[tuple[str, str], ...] = (
 
 AVISO_TIA_CERRADO = "TIA Portal se ha cerrado o no responde"
 
+# Tipos de error con mensaje de negocio ya redactado (tia_ops): llegan
+# al operario EXACTOS, sin prefijo de clase ni traduccion del SDK.
+_TIPOS_DE_NEGOCIO = frozenset({
+    p.PARAMETROS_INVALIDOS, p.PLC_NO_ENCONTRADO, p.BLOQUE_NO_ENCONTRADO,
+    p.TABLA_NO_ENCONTRADA, p.CONSTANTE_NO_ENCONTRADA, p.SIN_PROYECTO,
+    p.FALLO_SILENCIOSO, p.TRANSACCION_NO_ACTIVA, p.TRANSACCION_YA_ACTIVA,
+    p.TRANSACCION_NO_CONFIRMABLE, p.API_NO_VERIFICADA, p.CANCELADO,
+    p.ESCRITURA_NO_PERMITIDA, p.CREAR_PROYECTO_NO_PERMITIDO,
+    p.PROYECTO_NO_DISPONIBLE, p.PID_NO_ENCONTRADO,
+    p.OPERACION_DESCONOCIDA, p.MENSAJE_INVALIDO,
+    p.RESOLVEDOR_NO_DISPONIBLE, p.NO_CONECTADO,
+})
+
 
 def mensaje_operador(exc: BaseException) -> str:
-    """nucleo/tia/servicio.py:101-111: marca contenida -> texto accionable."""
+    """nucleo/tia/servicio.py:101-111: solo para fallos del SDK.
+
+    Marca contenida -> texto accionable. Sin marca -> el literal tal
+    cual (sin prefijo de clase): los errores de negocio de tia_ops ya
+    son mensajes redactados para el operario.
+    """
     texto = str(exc).lower()
     for marca, mensaje in TRADUCCIONES_SDK:
         if marca in texto:
             return mensaje
-    return f"{type(exc).__name__}: {exc}"
+    return str(exc)
 
 
 def _enviar(cliente: Any, op: str, args: dict[str, Any] | None = None) -> Any:
@@ -67,7 +85,13 @@ def _enviar(cliente: Any, op: str, args: dict[str, Any] | None = None) -> Any:
         raise OperacionError(error.mensaje)
     if error.tipo == p.SIN_PROYECTO or "No hay ningun proyecto abierto" in error.mensaje:
         raise SinProyectoError(error.mensaje)
-    # El literal de Openness va al LOG; al operario, el mensaje traducido.
+    # Errores de negocio ya redactados (tia_ops): mensaje EXACTO del
+    # worker, sin prefijo de clase ni traduccion del SDK.
+    if error.tipo in _TIPOS_DE_NEGOCIO:
+        _log.warning("error del worker %s: %s", error.tipo, error.mensaje)
+        raise OperacionError(error.mensaje)
+    # El literal de Openness va al LOG; al operario, solo si hay marca
+    # de TRADUCCIONES_SDK se traduce, si no, el literal tal cual.
     _log.warning("error del worker %s: %s", error.tipo, error.mensaje)
     raise OperacionError(mensaje_operador(Exception(error.mensaje)))
 
