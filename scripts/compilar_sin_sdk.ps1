@@ -235,7 +235,16 @@ foreach ($fuente in $fuentes) { Write-Host "  $fuente" }
 $dirSalida = Join-Path $raiz "worker\bin\Release\net48"
 New-Item -ItemType Directory -Path $dirSalida -Force | Out-Null
 $exe = Join-Path $dirSalida "TiaWorker.exe"
-if (Test-Path $exe) { Remove-Item $exe -Force }
+$enCurso = Get-Process -Name "TiaWorker" -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -eq $exe }
+if ($enCurso) {
+    Falta "hay un TiaWorker en ejecucion (pid $($enCurso.Id -join ', ')): cierralo antes de recompilar; el exe bloqueado no se puede sustituir"
+}
+if (Test-Path $exe) {
+    try { Remove-Item $exe -Force } catch {
+        Falta "no se pudo sustituir $exe (esta bloqueado): cierralo y vuelve a compilar"
+    }
+}
 
 $argumentos = @(
     "-nologo", "-noconfig", "-nostdlib+",
