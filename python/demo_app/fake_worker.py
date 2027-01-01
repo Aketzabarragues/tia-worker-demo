@@ -1352,7 +1352,9 @@ class FakeWorker:
         return self._importar(args)
 
     def op_importar_tablas(self, args: dict[str, Any]) -> dict[str, Any]:
-        return self._importar(args)
+        resultado = self._importar(args)
+        resultado["fallos"] = []
+        return resultado
 
     def op_abrir_proyecto(self, args: dict[str, Any]) -> dict[str, Any]:
         # zc proyecto.py:22 abrir_proyecto: fichero en disco ANTES.

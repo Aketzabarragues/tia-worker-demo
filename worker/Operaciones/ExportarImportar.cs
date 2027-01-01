@@ -179,6 +179,14 @@ namespace TiaWorker.Operaciones
         }
 
         // Replica zc_suite/tia_ops/importar.py:90 importar_tablas.
+        // El XML exportado lleva ID="0" (el ID interno no se preserva en
+        // SimaticML): TIA no puede hacer match por ID y, sin Override,
+        // intentaria CREAR la tabla ("already exists"). No existe
+        // PlcTagTableGroup.Export ni PlcTagTableComposition.Export en
+        // V21 (verificado con rg en Step7.xml): la unica via publica es
+        // Import(FileInfo, ImportOptions) uno a uno [Step7.xml:13872],
+        // con Override para el match UPDATE por nombre. Un fallo por
+        // fichero se registra en "fallos" y se CONTINUA con el resto.
         public object ImportarTablas(Peticion peticion)
         {
             ExigirResolvedor();
@@ -187,30 +195,40 @@ namespace TiaWorker.Operaciones
             string carpetaDestino = peticion.TextoOpcional("carpeta_destino", string.Empty);
             PlcSoftware software = PlcRequerido(plc);
             PrepararOrigen(origen);
-            try
+            var fallos = new JArray();
+            foreach (string fichero in FicherosOrdenados(origen))
             {
-                foreach (string fichero in FicherosOrdenados(origen))
+                ComprobarCancelacion();
+                if (!string.Equals(Path.GetExtension(fichero), ".xml",
+                        StringComparison.OrdinalIgnoreCase))
                 {
-                    ComprobarCancelacion();
-                    if (string.Equals(Path.GetExtension(fichero), ".xml",
-                            StringComparison.OrdinalIgnoreCase))
+                    continue;
+                }
+                try
+                {
+                    IList<PlcTagTable> importadas = software.TagTableGroup.TagTables.Import(
+                        new FileInfo(fichero), ImportOptions.Override);
+                    if (importadas == null || importadas.Count == 0)
                     {
-                        software.TagTableGroup.TagTables.Import(
-                            new FileInfo(fichero), ImportOptions.Override);
+                        fallos.Add(new JObject
+                        {
+                            ["fichero"] = RelativaDe(origen, fichero),
+                            ["error"] = "Import devolvió 0 tablas",
+                        });
                     }
                 }
+                catch (Exception exc)
+                {
+                    fallos.Add(new JObject
+                    {
+                        ["fichero"] = RelativaDe(origen, fichero),
+                        ["error"] = exc.GetType().Name + ": " + exc.Message,
+                    });
+                }
             }
-            catch (ErrorWorkerExcepcion)
-            {
-                throw;
-            }
-            catch (Exception exc)
-            {
-                throw new ErrorWorkerExcepcion(TiposError.ErrorInterno,
-                    "No se pudieron importar las tablas desde '" + origen +
-                    "': " + exc.GetType().Name + ": " + exc.Message);
-            }
-            return ResultadoImportacion(origen, carpetaDestino);
+            Dictionary<string, object> respuesta = ResultadoImportacion(origen, carpetaDestino);
+            respuesta["fallos"] = fallos;
+            return respuesta;
         }
 
         private static List<string> FicherosOrdenados(string origen)
@@ -221,24 +239,29 @@ namespace TiaWorker.Operaciones
             return ficheros;
         }
 
+        // net48: Path.GetRelativePath no existe (.NET Core 3+).
+        private static string RelativaDe(string origen, string fichero)
+        {
+            string raiz = Path.GetFullPath(origen).TrimEnd(
+                Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string completo = Path.GetFullPath(fichero);
+            string relativa = completo.StartsWith(raiz,
+                    StringComparison.OrdinalIgnoreCase)
+                ? completo.Substring(raiz.Length)
+                : completo;
+            return relativa.TrimStart(
+                Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .Replace('\\', '/');
+        }
+
         private static Dictionary<string, object> ResultadoImportacion(
             string origen, string carpetaDestino)
         {
             var ficheros = new List<string>();
-            // net48: Path.GetRelativePath no existe (.NET Core 3+).
-            string raiz = Path.GetFullPath(origen).TrimEnd(
-                Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             foreach (string fichero in Directory.GetFiles(origen, "*",
                 SearchOption.AllDirectories))
             {
-                string completo = Path.GetFullPath(fichero);
-                string relativa = completo.StartsWith(raiz,
-                        StringComparison.OrdinalIgnoreCase)
-                    ? completo.Substring(raiz.Length)
-                    : completo;
-                ficheros.Add(relativa.TrimStart(
-                    Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                    .Replace('\\', '/'));
+                ficheros.Add(RelativaDe(origen, fichero));
             }
             ficheros.Sort(StringComparer.Ordinal);
             return new Dictionary<string, object>

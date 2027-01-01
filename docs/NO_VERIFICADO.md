@@ -997,16 +997,19 @@ proyecto COPIA). Los verificados se marcan con fecha y como se
 verificaron; los pendientes NO se borran: se cambian a verificado al
 ejecutarse.
 
-- `exportar_bloques` — implementado con la API real
-  (`PlcBlock.ExportAsDocuments`), SIN ejecutar: falta ejecutar contra
-  la COPIA (harness ya permite `--todos`) y confirmar dialogos.
-- `exportar_tablas` — implementado con la API real
-  (`PlcTagTable.Export` a fichero .xml), SIN ejecutar.
-- `importar_bloques` — implementado con la API real
-  (`Blocks.Import` / `ImportFromDocuments`), SIN ejecutar: falta
-  comprobar el match UPDATE de V21 contra la COPIA.
-- `importar_tablas` — implementado con la API real
-  (`TagTables.Import`), SIN ejecutar.
+- `exportar_bloques` — VERIFICADO contra TIA V21 (COPIA): 173 bloques,
+  328 ficheros SimaticSD (.s7dcl/.s7res), ~52 s, con
+  `PlcBlock.ExportAsDocuments` (Step7.xml:4696).
+- `exportar_tablas` — VERIFICADO contra TIA V21 (COPIA): 25 ficheros
+  `.xml` SimaticML con `PlcTagTable.Export` (Step7.xml:13741).
+- `importar_bloques` — VERIFICADO contra TIA V21 (COPIA): idempotente,
+  re-escaneo identico (173 bloques). La estructura de grupos NO se
+  preserva (ver `docs/PARIDAD.md`).
+- `importar_tablas` — PENDIENTE de re-verificar tras el fix: antes
+  fallaba con `ID="0"` ("already exists") al intentar crear en vez de
+  hacer UPDATE; ahora importa cada `.xml` de una en una con
+  `ImportOptions.Override` (Step7.xml:13872) y registra los fallos por
+  fichero en `fallos` sin abortar el resto.
 - `compilar_plc` — implementado con la API real (GetService<ICompilable>),
   SIN ejecutar: pendiente de ejecucion contra la COPIA y comprobar
   errores/avisos/resumen.

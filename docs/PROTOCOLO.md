@@ -498,7 +498,9 @@ Respuesta: `{"importado_de", "carpeta_destino", "num_ficheros", "ficheros": [rel
 
 ### 39. `importar_tablas` — args `{"plc", "origen", "carpeta_destino": ""}`
 
-Igual que `importar_bloques`.
+Igual que `importar_bloques`, más `{"fallos": [{"fichero", "error"}]}`:
+cada `.xml` se importa de una en una con `ImportOptions.Override` y un
+fallo por fichero se registra en `fallos` sin abortar el resto.
 
 ### 40. `abrir_proyecto` — args `{"ruta"}`
 

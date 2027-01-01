@@ -32,7 +32,7 @@ la Fase 2; `CLIENTE` = solo en `tia_ops_worker` (validaciones puras).
 | `exportar_bloques` | exportar.py:84 | `(portal, plc, destino, nombres=None, *, mantener_estructura=False, version_tia="")` | `{"exportado_a", "cantidad", "nombres", "omitidos"}` | `Se requiere el directorio destino.` / lista vacia: `Se requiere la lista de nombres a exportar: la lista esta vacia. Usa None para exportar todos.` | NUEVO `exportar_bloques` (ExportAsDocuments, ver "Diferencias de exportacion/importacion") |
 | `exportar_tablas` | exportar.py:150 | `(portal, plc, destino, nombres=None, *, mantener_estructura)` | mismo shape | igual; `mantener_estructura` OBLIGATORIO (con False la transaccion muere al reimportar) | NUEVO `exportar_tablas` (PlcTagTable.Export a fichero .xml) |
 | `importar_bloques` | importar.py:31 | `(portal, plc, origen, carpeta_destino="")` | `{"importado_de", "carpeta_destino", "num_ficheros", "ficheros": [relativas con "/"]}` | `Se requiere la carpeta de origen.` / no existe / vacio | NUEVO `importar_bloques` (Blocks.Import / ImportFromDocuments; sin carpeta destino en Openness) |
-| `importar_tablas` | importar.py:90 | `(portal, plc, origen, carpeta_destino="")` | mismo shape | igual | NUEVO `importar_tablas` (TagTables.Import por fichero .xml) |
+| `importar_tablas` | importar.py:90 | `(portal, plc, origen, carpeta_destino="")` | mismo shape + `fallos: [{"fichero", "error"}]` | igual; un fallo por fichero se registra en `fallos` sin abortar el resto | NUEVO `importar_tablas` (TagTables.Import(FileInfo, Override) por fichero .xml, Step7.xml:13872) |
 | `leer_resultado` | compilar.py:57 | `(resultado)` | `{"estado", "errores", "avisos", "resumen", "legible"}` | — | interno: Compilar.LeerResultado |
 
 ## Diferencias de exportacion/importacion: wrapper vs Openness directo
@@ -56,6 +56,31 @@ existen en los XML de V21. Equivalencias reales (verificadas en
   importacion es fichero a fichero con `Override` (match UPDATE).
 - El worker produce SimaticML (.xml) para tablas y documentos para
   bloques; no hay parametro de formato en Openness.
+- **SimaticSD vs SimaticML**: bloques via `ExportAsDocuments` /
+  `ImportFromDocuments` (.s7dcl/.s7res, Step7.xml:4696/4946) y tablas
+  via `PlcTagTable.Export` / `PlcTagTableComposition.Import`
+  (.xml, Step7.xml:13741/13872). No existe `PlcTagTableGroup.Export`
+  ni `PlcTagTableComposition.Export` en V21 (verificado con `rg` en
+  Step7.xml): la tabla se exporta/importa un fichero por tabla.
+- **ID="0" en el XML de tablas**: el export SimaticML escribe
+  `<SW.Tags.PlcTagTable ID="0">` (el ID interno no se preserva), asi
+  que al reimportar TIA no puede hacer match por ID y, sin `Override`,
+  intenta `Create` y falla con "An attempt was made to create an
+  object that already exists". Resolucion: importar cada `.xml` de una
+  en una con `ImportOptions.Override` (Base.xml:6275), que fuerza el
+  match UPDATE por nombre; el `DocumentInfoOptions` del overload de
+  export (Step7.xml:13748, Base.xml:5200-5220) solo anade metadatos
+  del documento y no cambia el ID. Si un fichero devuelve 0 tablas o
+  lanza, se registra en `fallos` y se continua con los demas.
+- **Estructura de grupos de bloques NO preservada**: `ExportAsDocuments`
+  escribe un `.s7dcl` por bloque en un directorio plano, sin la ruta
+  de grupo; al importar, TIA adivina el grupo de destino y el DTO
+  `ruta` del bloque (p. ej. `"6_Entidades"`) puede no coincidir con
+  el grupo original (el proyecto de prueba tiene 56 grupos). Es una
+  diferencia real frente a la app (`keep_folder_structure` del
+  wrapper, inexistente en Openness), no un bug del import: el
+  round-trip de bloques es idempotente por nombre, pero no promete
+  conservar la jerarquia de grupos.
 
 ## Compilar: wrapper vs Openness directo (V21)
 
