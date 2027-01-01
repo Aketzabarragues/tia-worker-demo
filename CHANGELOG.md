@@ -7,6 +7,20 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Added
 
+- 2027-01-01: Fase 3 verificada contra TIA V21 real en la COPIA
+  (ver `docs/RESULTADOS.md`): compilación con la API real
+  (`GetService<ICompilable>()`), export/import con API real
+  (`ExportAsDocuments`/`Import` por grupo), reintento de `conectar`
+  colgado, avisos de compilación sin cadenas vacías y liberación con
+  lock. Queda `tia_cerrado` sin ejecutar; la comparación A/B con el
+  wrapper está descartada.
+- 2027-01-01: Fase 4B/4C: las DLLs `Siemens.Collaboration.Net*.dll` y
+  los artefactos generados de `artefactos/linux-64/` salen del índice
+  (quedan en disco; solo se versiona `NOTAS.md`); `NOTICE.md` corrige
+  la contradicción con cita literal de la licencia de Siemens y lista
+  lo pendiente de comprobar; `docs/RESULTADOS.md` y
+  `docs/NO_VERIFICADO.md` podados a lo medido.
+
 - 2027-01-01: Fase 2 — replica de TODO el contacto con TIA de
   `zc-automation-suite` en el worker C# + cliente Python. 14 operaciones
   nuevas (41 en total): `leer_bloques`, `aplicar_cambios`, `compilar_plc`,
@@ -21,9 +35,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   MISMAS funciones que `zc_suite.tia_ops` (context manager
   `transaccion()`, `TRADUCCIONES_SDK`, validaciones literales). TUI con
   15 trabajos reales usando solo `tia_ops_worker`. Docs: `docs/PARIDAD.md`
-  y `docs/PROTOCOLO.md` (C29–C41, C43–C44). Compilar/exportar/importar/constantes
-  invocan la API por reflexión (no está en los stubs): no verificado
-  contra TIA real (`docs/NO_VERIFICADO.md`).
+  y `docs/PROTOCOLO.md` (C29–C41, C43–C44). Compilar/exportar/importar
+  invocaban la API por reflexión (no está en los stubs); en la Fase 3 se
+  sustituyó por la API real V21 tipada y se verificó contra TIA real
+  (solo las constantes siguen por reflexión, también verificada).
 - 2026-12-25: Preparación de Windows SIN el SDK de .NET (máquina objetivo:
   solo puede instalar Python): `worker/tools/` versiona el compilador
   Roslyn net472 (`roslyn_net472/`, de Microsoft.Net.Compilers.Toolset

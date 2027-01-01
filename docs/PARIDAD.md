@@ -96,17 +96,16 @@ La app lo consigue por el wrapper `siemens_tia_scripting`
 (`import_plc_tags` sin `target_folder_path` = escaneo recursivo +
 UPDATE por nombre), match que hace el wrapper cerrado, no Openness.
 
-Estrategia del worker (no verificada en vivo todavia): localizar por
-nombre la composicion `TagTables` del grupo donde vive la tabla y
+Estrategia del worker, **verificada el 2027-01-01 contra TIA V21 real**
+(25 ficheros, `fallos: []`, 16618 ms, re-escaneo identico): localizar
+por nombre la composicion `TagTables` del grupo donde vive la tabla y
 llamar a `Import(FileInfo, ImportOptions.Override)` sobre ESA
 composicion (delete + recreate en el mismo grupo = UPDATE por
 nombre equivalente). El nombre se lee del propio XML
 (`<AttributeList><Name>`); una tabla nueva va a la raiz con
 `ImportOptions.None`. La forma del resultado mantiene las cuatro
 claves de la app y anade `fallos: [{"fichero", "error"}]` (la app
-abortaria entera; aqui se continua y se listan los fallos). Si
-`Override` sobre la composicion correcta tampoco matchea por el
-`ID="0"`, el round-trip queda PENDIENTE y esta diferencia es real.
+abortaria entera; aqui se continua y se listan los fallos).
 
 ## Compilar: wrapper vs Openness directo (V21)
 
@@ -153,7 +152,7 @@ API lo permite; la API .NET da excepciones en vez de codigos de retorno.
 | Progreso (job.py:304) | eventos `{"evento":"progreso","id","actual","total","texto"}` en C# (OperacionBase.EmitirProgreso) y fake; Cliente los entrega al callback y sigue esperando la respuesta final |
 | Cancelacion (job.py:143, servicio.py:416) | hilo lector de stdin del worker atiende `cancelar` durante la operacion (flag + respuesta inmediata, solo el hilo principal toca Openness); el cliente salta el bloqueo de ocupado solo para `cancelar`; los lotes consultan ENTRE elementos; con transaccion abierta el cliente hace rollback. Compilar NO es cancelable |
 | Ocupado (servicio.py:407) | Cliente: segunda peticion en curso -> error tipado `ocupado`: `Hay un trabajo en curso: Espera a que termine.` (excepto `cancelar`) |
-| TIA cerrado (servicio.py:60) | `AVISO_TIA_CERRADO = "TIA Portal se ha cerrado o no responde"`; timeout -> relanzar + reconectar solo recordando el pid; el literal de Openness va al LOG |
+| TIA cerrado (servicio.py:60) | `AVISO_TIA_CERRADO = "TIA Portal se ha cerrado o no responde"`; timeout -> relanzar + reconectar con el pid recordado; si el propio `conectar` falla por timeout/muerte, se reintenta 2 veces con el pid de la peticion; el literal de Openness va al LOG |
 | `TRADUCCIONES_SDK` (servicio.py:87) | 2 entradas literales en `tia_ops_worker.funciones`; `mensaje_operador` busca marca contenida |
 | Errores (errores.py) | jerarquia `TIAError`/`OcupadoError`/`SinPortalError`/`SinProyectoError`/`CanceladoError`/`TransaccionError`/`FueraDelHiloError` en `tia_ops_worker.errores` |
 | `texto_error` (errores.py:51) | `f"{type(exc).__name__}: {exc}"` + notas |
@@ -179,11 +178,14 @@ API lo permite; la API .NET da excepciones en vez de codigos de retorno.
    `escanear_tipos_usuario`: canonico unico `escanear_tipos_usuario`;
    la funcion publica de `tia_ops_worker` conserva el nombre de la app
    y llama a esa op (sin alias en el protocolo).
-6. **Compilar/exportar/importar/constantes**: la API Openness no esta en
-   los stubs de `worker/ref/` (verificado por busqueda de cadenas en los
-   DLL): el C# invoca por reflexion y devuelve `api_no_verificada` si
-   falta. Sin TIA real no se puede verificar: `docs/NO_VERIFICADO.md`.
-   El fake reproduce el contrato completo y es lo que cubren los tests.
+6. **Compilar/exportar/importar**: la API Openness no esta en los stubs
+   de `worker/ref/`, pero se usa la API REAL V21 tipada (sin reflexion):
+   `GetService<ICompilable>().Compile()` + `CompilerResult`, `ExportAsDocuments`
+   / `Export` y `Import` / `ImportFromDocuments` (verificadas el 2027-01-01
+   contra TIA real). Las **constantes** siguen por reflexion
+   (`UserConstants`/`Value`/`Name`), verificada en vivo en V21 (74
+   constantes). El fake reproduce el contrato completo y es lo que
+   cubren los tests.
 7. **Ocupado**: la app encola jobs en un hilo; el worker es sincrono, asi
    que el `ocupado` lo aplica el cliente (segunda peticion concurrente).
    El test de concurrencia previo se ajusto a esta semantica.

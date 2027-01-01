@@ -343,9 +343,9 @@ dispositivo lleva `nombre` (propiedad CLR `Device.Name`, sin
 ~0,56 s por excepción en V21), `tipo` (nombre completo del tipo CLR,
 `GetType().FullName`) y `numero_items` (recuento de `DeviceItems`
 directos, Hardware.cs:116). Errores: `no_conectado`,
-`proyecto_no_disponible`, `resolvedor_no_disponible`. Pendiente de
-verificar en vivo contra TIA (NO_VERIFICADO.md): no se ha ejecutado
-contra un TIA real en esta sesión y no se inventan literales.
+`proyecto_no_disponible`, `resolvedor_no_disponible`. Verificado en
+vivo contra TIA V21 real (2026-12-31, COPIA): `SCADA_PROF` aparece
+tras insertar copias maestras.
 
 ## Casos de contrato (C1..C28)
 

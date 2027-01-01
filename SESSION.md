@@ -5,9 +5,12 @@
 Demo desechable (`tia-worker-demo`): app Python con TUI que delega todo lo
 de TIA Portal en un worker C# (.NET Framework 4.8, Openness V21) por
 stdin/stdout con una línea JSON por mensaje. Experimento para medir
-viabilidad; NO producto. Esta máquina es Linux: sin TIA Portal, sin Windows.
-El worker COMPILA en Linux contra las referencias de `worker/ref/` (SDK
-.NET 10 + DLLs V21 21.0.0.0); se EJECUTA sólo en Windows.
+viabilidad; NO producto. El worker COMPILA contra las referencias de
+`worker/ref/` (SDK .NET 10 + DLLs V21 21.0.0.0) y contra la API real de
+TIA V21 con el Roslyn net472 versionado (`scripts/compilar_sin_sdk.ps1`).
+Fase 3 verificada el 2027-01-01 contra TIA V21 real en Windows sobre un
+proyecto COPIA (ver `docs/RESULTADOS.md`); queda `tia_cerrado` sin
+ejecutar y la comparación A/B con el wrapper descartada.
 
 Estado: repo PUBLICADO en GitHub (https://github.com/Aketzabarragues/tia-worker-demo.git,
 rama `main`, publicación inicial `ee695aa`); CHANGELOG con la versión 0.1.0
@@ -30,6 +33,11 @@ usuario (solo puede instalar Python): `worker/tools/` + scripts
   C29–C42. Compilar/exportar/importar/constantes por reflexión
   (API no presente en los stubs): NO verificado contra TIA real.
   `pytest` y `ruff check .` verdes en Linux.
+- Fase 3 (2027-01-01): compilación con API real (`ICompilable`),
+  export/import con API real (`ExportAsDocuments`/`Import` por grupo),
+  reintento de `conectar` colgado, avisos de compilación filtrados y
+  liberación con lock. Verificados contra TIA V21 real en la COPIA
+  (ver `docs/RESULTADOS.md` y `docs/NO_VERIFICADO.md`).
 
 ## 3) Cambios previos
 
@@ -175,23 +183,13 @@ usuario (solo puede instalar Python): `worker/tools/` + scripts
 
 ## 5) Pendientes / siguiente paso inmediato
 
-- En Windows con TIA V21: PRUEBAS_WINDOWS.md punto 0
-  (`.\scripts\preparar_windows.ps1` — primera ejecución REAL de los scripts
-  sin SDK: comprobar detección de TIA por registro, compilación con el
-  `csc.exe` net472 versionado y codificación UTF-8 de la salida), punto 0-alt
-  (compilar contra API real con dotnet), punto 1 (`ping`/`portales` con
-  AMBOS resolvedores — primera verificación real de
-  `Api.Global.Openness().Initialize()`), punto 8 (`build_windows.ps1` con y
-  sin `-ContraTiaReal`) y resto del checklist; rellenar docs/RESULTADOS.md.
-- Verificar en Windows: restore/build con los dos paquetes de Siemens en
-  ambos orígenes de referencias; binding redirects por dependencias
-  transitivas del resolvedor; arranque real del exe.
-- SIN VERIFICAR (lista ampliada en docs/NO_VERIFICADO.md): ejecución del
-  `Initialize()` del resolvedor Siemens; identidad de ensamblado fuerte de
-  las DLLs de `worker/ref/` vs las DLLs reales de Siemens (vía c del README);
-  `build_windows.ps1` (sin pwsh aquí: ni sintaxis validada).
-- Validar arranque del exe en Windows (`Exec format error` en Linux: no hay
-  mono; el exe es net48).
-- Probar en Windows los artefactos de `artefactos/linux-64/`: arranque del
-  `TiaWorker.exe` junto a sus DLLs de runtime y, vía `build_windows.ps1`,
-  los `demo.exe`/`fake_worker.exe` (PyInstaller no cross-compila).
+- Ejecutar `tia_cerrado` (cerrar TIA manualmente y lanzar el escenario sin
+  `--pid`) y registrar el resultado en `docs/RESULTADOS.md`.
+- `scripts/build_windows.ps1` en una máquina con SDK de .NET (msbuild/dotnet);
+  verificar restore/build con los dos paquetes de Siemens y el arranque
+  real del exe.
+- Verificar la identidad de ensamblado fuerte de las DLLs de `worker/ref/`
+  frente a las reales de Siemens (vía c del README).
+- Workspace VCI de producción (UNC no montado) y workspace creado desde cero.
+- Los artefactos de `artefactos/linux-64/` ya no se versionan (solo
+  `NOTAS.md`); regenerar con `scripts/` en la máquina destino.
