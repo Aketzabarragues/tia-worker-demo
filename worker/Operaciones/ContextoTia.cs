@@ -44,6 +44,7 @@ namespace TiaWorker.Operaciones
         {
             Transaction transaccion = Transaccion;
             ExclusiveAccess acceso = Acceso;
+            string texto = TextoTransaccion;
             Transaccion = null;
             Acceso = null;
             TextoTransaccion = null;
@@ -52,8 +53,25 @@ namespace TiaWorker.Operaciones
                 if (transaccion != null)
                 {
                     transaccion.Dispose(); // Transaction.Dispose: Core.cs:273
-                    Console.Error.WriteLine("TIA worker: transacción liberada sin confirmar (" +
-                        motivo + ") = rollback");
+                    // Solo el texto cambia: confirmar ya hizo
+                    // CommitOnDispose antes; el resto es rollback.
+                    if (motivo == "confirmada")
+                    {
+                        Console.Error.WriteLine("TIA worker: transacción confirmada: " + texto);
+                    }
+                    else if (motivo == "revertida")
+                    {
+                        Console.Error.WriteLine("TIA worker: transacción revertida (rollback): " + texto);
+                    }
+                    else if (motivo == "stdin_cerrado")
+                    {
+                        Console.Error.WriteLine("TIA worker: transacción liberada sin confirmar (stdin cerrado) = rollback: " + texto);
+                    }
+                    else
+                    {
+                        Console.Error.WriteLine("TIA worker: transacción liberada sin confirmar (" +
+                            motivo + ") = rollback: " + texto);
+                    }
                 }
             }
             catch (Exception exc)

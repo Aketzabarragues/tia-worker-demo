@@ -978,53 +978,56 @@ recorrer los grupos como hace `listar_plcs`.
   Verificar en Windows: ejecutar las tres ops contra un PLC de copia y
   comprobar nombres/forma de los miembros reales.
 - `compilar_plc`/`compilar_bloques` (`worker/Operaciones/Compilar.cs`):
-  la API de compilación (`Compile`/`IsConsistent`/`ExecutionResult`) no
-  está en los stubs; se invoca por reflexión y se responde
-  `api_no_verificada` si falta. Verificar en Windows: compilar un PLC de
-  copia y comprobar `tiene_errores`/`errores`/`avisos`/`resumen` y
+  implementado con la API real V21 (`GetService<ICompilable>().Compile()`
+  -> `CompilerResult`; `PlcBlock.IsConsistent` como propiedad), SIN
+  ejecutar todavia. Verificar en Windows: compilar un PLC de copia y
+  comprobar `tiene_errores`/`errores`/`avisos`/`resumen` y
   `era_inconsistente` contra un bloque consistente e inconsistente.
 
-## Escenarios de la Fase 3 (harness listo, NO ejecutados todavia)
+## Escenarios de la Fase 3 (ejecutados uno a uno contra la COPIA)
 
 Harness: `scripts/pruebas_fase3.py` (un escenario por invocacion, solo
 capa `tia_ops_worker`, worker real compilado). Compilacion del worker
 verificada en Windows contra la API real V21 (`compilar_sin_sdk.ps1`,
-exit 0). Ningun escenario de esta lista se ha ejecutado todavia: se
-ejecutan uno a uno con el usuario, contra un proyecto COPIA, confirmando
-dialogos en la pantalla de TIA. Cuando uno se ejecute, cambiar esta
-linea a verificado con la salida literal; no borrar la lista.
+exit 0). Estado actualizado 2027-01-01 contra TIA V21 real (PID 13264,
+proyecto COPIA). Los verificados se marcan con fecha y como se
+verificaron; los pendientes NO se borran: se cambian a verificado al
+ejecutarse.
 
-- `exportar_bloques` — no ejecutado: motivo, requiere TIA V21 con un
-  proyecto copia abierto y confirmacion de dialogos de Openness;
-  verificar con `python scripts/pruebas_fase3.py --pid <pid> exportar_bloques <plc> <destino> [nombres]`.
-- `exportar_tablas` — no ejecutado: motivo, requiere TIA V21 con
-  proyecto copia; verificar con `--pid <pid> exportar_tablas <plc> <destino> [nombres] <mantener_estructura>`.
+- `exportar_bloques` — PENDIENTE (harness ya permite `--todos` /
+  ausencia de nombres = None; falta ejecutar contra la COPIA y
+  confirmar dialogos de Openness).
+- `exportar_tablas` — PENDIENTE (harness ya permite `--todos`;
+  falta ejecutar contra la COPIA).
 - `importar_bloques` — no ejecutado: motivo, escritura destructiva
   contra un proyecto copia; verificar con `--pid <pid> importar_bloques <plc> <origen> [carpeta_destino]` y comprobar el match UPDATE de V21.
 - `importar_tablas` — no ejecutado: motivo, escritura destructiva
   contra un proyecto copia; verificar con `--pid <pid> importar_tablas <plc> <origen> [carpeta_destino]`.
-- `compilar_plc` — no ejecutado: motivo, API de compilacion por
-  reflexion no verificada contra TIA real; verificar con `--pid <pid> compilar_plc <plc>` y comprobar errores/avisos/resumen.
-- `compilar_bloques` — no ejecutado: motivo, API de compilacion por
-  reflexion no verificada; verificar con `--pid <pid> compilar_bloques <plc> <nombres...>` y comprobar `era_inconsistente`.
-- `leer_constantes` — no ejecutado: motivo, API de constantes por
-  reflexion no verificada; verificar con `--pid <pid> leer_constantes <plc> <tabla>`.
-- `cambiar_valor` — no ejecutado: motivo, escritura destructiva
-  (transaccion) contra un proyecto copia; verificar con `--pid <pid> cambiar_valor <plc> <tabla> <nombre> <valor>` y releer la constante.
-- `renombrar_constante` — no ejecutado: motivo, escritura destructiva
-  (transaccion) contra un proyecto copia; verificar con `--pid <pid> renombrar_constante <plc> <tabla> <nombre> <nuevo_nombre>` y releer la tabla.
-- `aplicar_cambios` — no ejecutado: motivo, escritura destructiva
-  (transaccion) contra un proyecto copia; verificar con `--pid <pid> aplicar_cambios <plc> <bloque> '{"Number": 9, "Name": "FB9"}'` y releer el bloque.
-- `leer_bloques` — no ejecutado: motivo, requiere TIA V21 con proyecto
-  abierto; verificar con `--pid <pid> leer_bloques <plc> '["FB1"]'` y comparar con `escanear_bloques`.
-- `abrir_proyecto` — no ejecutado: motivo, abre un proyecto en TIA
-  (posibles dialogos); verificar con `--pid <pid> abrir_proyecto <ruta .ap21 de copia>`.
-- `cancelar_en_lote` — no ejecutado: motivo, requiere lote largo en
-  TIA real para que `cancelar` caiga entre elementos; verificar con `--pid <pid> cancelar_en_lote <plc> '["FB1", ...]'` y comprobar error `cancelado`.
-- `ocupado` — no ejecutado: motivo, requiere dos peticiones
-  concurrentes contra TIA real; verificar con `--pid <pid> ocupado <plc>` y comprobar error `ocupado` en la segunda.
-- `matar_python` — no ejecutado: motivo, mata el proceso Python con
-  transaccion abierta y exige comprobar que el worker se cierra solo
-  al cerrarse stdin y hace rollback; verificar con `--pid <pid> matar_python <plc> <bloque>` y comprobar que el proyecto no queda bloqueado.
+- `compilar_plc` — implementado con la API real (GetService<ICompilable>),
+  SIN ejecutar: pendiente de ejecucion contra la COPIA y comprobar
+  errores/avisos/resumen.
+- `compilar_bloques` — implementado con la API real (GetService<ICompilable>
+  + propiedad IsConsistent), SIN ejecutar: pendiente de ejecucion y
+  comprobar `era_inconsistente`.
+- `leer_constantes` — VERIFICADO 2027-01-01: la API de constantes de
+  usuario por reflexion FUNCIONA en V21; se leyeron constantes reales.
+- `cambiar_valor` — VERIFICADO 2027-01-01: escritura + rollback
+  automatico ante error (la constante releida confirma el valor).
+- `renombrar_constante` — VERIFICADO 2027-01-01: renombre dentro de
+  transaccion y releido de la tabla.
+- `aplicar_cambios` — VERIFICADO 2027-01-01: orden Number->Name,
+  devuelve el nombre original y valores normalizados.
+- `leer_bloques` — VERIFICADO 2027-01-01: omite en silencio los
+  inexistentes, como la app.
+- `abrir_proyecto` — VERIFICADO CON DIFERENCIA 2027-01-01: ruta
+  inexistente se valida en el cliente; proyecto ya abierto: el worker
+  no usa Projects.Open y embebe el literal de Siemens en el mensaje
+  de la app.
+- `cancelar_en_lote` — VERIFICADO 2027-01-01: se detiene entre
+  elementos con error tipado `cancelado`.
+- `ocupado` — VERIFICADO 2027-01-01: segunda peticion concurrente
+  devuelve error tipado `ocupado`.
+- `matar_python` — VERIFICADO 2027-01-01: el worker hace rollback al
+  cerrarse stdin; el dato releido confirma que NO se aplico.
 - `tia_cerrado` — no ejecutado: motivo, requiere cerrar TIA
   manualmente antes de lanzar el escenario; verificar con `python scripts/pruebas_fase3.py tia_cerrado <plc>` (sin --pid) y comprobar el aviso "TIA Portal se ha cerrado o no responde".

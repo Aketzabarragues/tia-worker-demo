@@ -93,8 +93,7 @@ namespace TiaWorker.Operaciones
             }
             // CommitOnDispose es OBLIGATORIO para persistir (SKILL.md:228-230)
             transaccion.CommitOnDispose();
-            Contexto.LiberarTodo("confirmada");
-            Console.Error.WriteLine("TIA worker: transacción confirmada: " + texto);
+            Contexto.LiberarTodo("confirmada"); // loguea "transacción confirmada"
             return new Dictionary<string, object> { ["confirmada"] = true, ["texto"] = texto };
         }
 
@@ -104,8 +103,7 @@ namespace TiaWorker.Operaciones
             TransaccionRequerida();
             string texto = Contexto.TextoTransaccion;
             // Rollback = Dispose SIN CommitOnDispose (SKILL.md:230-234)
-            Contexto.LiberarTodo("revertida");
-            Console.Error.WriteLine("TIA worker: transacción revertida: " + texto);
+            Contexto.LiberarTodo("revertida"); // loguea "transacción revertida (rollback)"
             return new Dictionary<string, object> { ["revertida"] = true, ["texto"] = texto };
         }
 

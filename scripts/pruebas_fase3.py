@@ -2,8 +2,9 @@
 
 Uso (desde la raiz del repo, con TIA V21 ya abierto y un proyecto COPIA):
     python scripts/pruebas_fase3.py --pid 1234 exportar_bloques PLC_1 C:\\tmp\\exp FB1
+    python scripts/pruebas_fase3.py --pid 1234 exportar_bloques PLC_1 C:\\tmp\\exp --todos
     python scripts/pruebas_fase3.py --pid 1234 compilar_plc PLC_1
-    python scripts/pruebas_fase3.py --pid 1234 cancelar_en_lote PLC_1 '["FB1"]'
+    python scripts/pruebas_fase3.py --pid 1234 cancelar_en_lote PLC_1 FB1 FB2
 
 Solo usa la capa demo_app/tia_ops_worker (conectar es la unica llamada
 directa a Cliente, porque tia_ops_worker no expone conectar). Cada
@@ -76,9 +77,22 @@ def _lote_en_hilo(cliente: Cliente, plc: str, nombres: list[str]):
     return hilo, captura
 
 
+def _parsear_nombres(textos: list[str]) -> list[str]:
+    """Acepta nombres sueltos (FB1 FB2) o una unica cadena JSON (["FB1"])."""
+    if len(textos) == 1 and textos[0].strip().startswith("["):
+        return json.loads(textos[0])
+    return list(textos)
+
+
+def _nombres_exportacion(a: argparse.Namespace) -> list[str] | None:
+    """--todos o ausencia de nombres -> None (exportar todo el PLC)."""
+    if a.todos or not a.nombres:
+        return None
+    return list(a.nombres)
+
+
 def esc_cancelar_en_lote(cliente: Cliente, a: argparse.Namespace):
-    nombres = json.loads(a.nombres_json)
-    hilo, captura = _lote_en_hilo(cliente, a.plc, nombres)
+    hilo, captura = _lote_en_hilo(cliente, a.plc, _parsear_nombres(a.nombres))
     time.sleep(0.3)
     cancelado = cancelar(cliente)
     hilo.join(timeout=30)
@@ -149,16 +163,28 @@ def main(argv=None) -> int:
         return parser_esc
 
     _sub("exportar_bloques", (("plc",), {}), (("destino",), {}),
-         (("nombres",), {"nargs": "*", "default": None}))
+         (("nombres",), {"nargs": "*", "default": None,
+                         "help": "nombres a exportar; sin nombres o con --todos "
+                                 "se exporta todo el PLC (None)"}),
+         (("--todos",), {"action": "store_true",
+                         "help": "exportar todo el PLC (nombres=None)"}))
     _sub("exportar_tablas", (("plc",), {}), (("destino",), {}),
-         (("nombres",), {"nargs": "*", "default": None}),
-         (("mantener_estructura",), {"type": int}))
+         (("nombres",), {"nargs": "*", "default": None,
+                         "help": "nombres a exportar; sin nombres o con --todos "
+                                 "se exporta todo el PLC (None)"}),
+         (("mantener_estructura",), {"type": int}),
+         (("--todos",), {"action": "store_true",
+                         "help": "exportar todo el PLC (nombres=None)"}))
     _sub("importar_bloques", (("plc",), {}), (("origen",), {}),
          (("carpeta_destino",), {"nargs": "?", "default": ""}))
     _sub("importar_tablas", (("plc",), {}), (("origen",), {}),
          (("carpeta_destino",), {"nargs": "?", "default": ""}))
     _sub("compilar_plc", (("plc",), {}))
-    _sub("compilar_bloques", (("plc",), {}), (("nombres",), {"nargs": "+"}))
+    _sub("compilar_bloques", (("plc",), {}),
+         (("nombres",), {"nargs": "+",
+                         "help": "nombres sueltos (FB1 OB1) o JSON ([\"FB1\"])"}))
+    _sub("listar_plcs")
+    _sub("info_proyecto")
     _sub("leer_constantes", (("plc",), {}), (("tabla",), {}))
     _sub("cambiar_valor", (("plc",), {}), (("tabla",), {}),
          (("nombre",), {}), (("valor",), {}))
@@ -166,9 +192,13 @@ def main(argv=None) -> int:
          (("nombre",), {}), (("nuevo_nombre",), {}))
     _sub("aplicar_cambios", (("plc",), {}), (("bloque",), {}),
          (("cambios_json",), {}))
-    _sub("leer_bloques", (("plc",), {}), (("nombres_json",), {}))
+    _sub("leer_bloques", (("plc",), {}),
+         (("nombres",), {"nargs": "+",
+                         "help": "nombres sueltos (FB1 DB1) o JSON ([\"FB1\"])"}))
     _sub("abrir_proyecto", (("ruta",), {}))
-    _sub("cancelar_en_lote", (("plc",), {}), (("nombres_json",), {}))
+    _sub("cancelar_en_lote", (("plc",), {}),
+         (("nombres",), {"nargs": "+",
+                         "help": "nombres sueltos (FB1 FB2) o JSON ([\"FB1\"])"}))
     _sub("ocupado", (("plc",), {}))
     _sub("matar_python", (("plc",), {}), (("bloque",), {}))
     _sub("tia_cerrado", (("plc",), {}))
@@ -188,13 +218,18 @@ def main(argv=None) -> int:
                                         "mensaje": str(exc)}, 0.0)
                 return 1
         despachos = {
-            "exportar_bloques": lambda: tw.exportar_bloques(cliente, a.plc, a.destino, a.nombres),
-            "exportar_tablas": lambda: tw.exportar_tablas(cliente, a.plc, a.destino, a.nombres,
-                                                          mantener_estructura=bool(a.mantener_estructura)),
+            "exportar_bloques": lambda: tw.exportar_bloques(
+                cliente, a.plc, a.destino, _nombres_exportacion(a)),
+            "exportar_tablas": lambda: tw.exportar_tablas(
+                cliente, a.plc, a.destino, _nombres_exportacion(a),
+                mantener_estructura=bool(a.mantener_estructura)),
             "importar_bloques": lambda: tw.importar_bloques(cliente, a.plc, a.origen, a.carpeta_destino),
             "importar_tablas": lambda: tw.importar_tablas(cliente, a.plc, a.origen, a.carpeta_destino),
             "compilar_plc": lambda: tw.compilar_plc(cliente, a.plc),
-            "compilar_bloques": lambda: tw.compilar_bloques(cliente, a.plc, a.nombres),
+            "compilar_bloques": lambda: tw.compilar_bloques(
+                cliente, a.plc, _parsear_nombres(a.nombres)),
+            "listar_plcs": lambda: tw.listar_plcs(cliente),
+            "info_proyecto": lambda: tw.info_proyecto(cliente),
             "leer_constantes": lambda: tw.leer_constantes(cliente, a.plc, a.tabla),
             "cambiar_valor": lambda: _con_transaccion(
                 cliente, "cambiar_valor",
@@ -205,7 +240,8 @@ def main(argv=None) -> int:
             "aplicar_cambios": lambda: _con_transaccion(
                 cliente, "aplicar_cambios",
                 lambda: tw.aplicar_cambios(cliente, a.plc, a.bloque, json.loads(a.cambios_json))),
-            "leer_bloques": lambda: tw.leer_bloques(cliente, a.plc, json.loads(a.nombres_json)),
+            "leer_bloques": lambda: tw.leer_bloques(
+                cliente, a.plc, _parsear_nombres(a.nombres)),
             "abrir_proyecto": lambda: tw.abrir_proyecto(cliente, a.ruta),
             "cancelar_en_lote": lambda: esc_cancelar_en_lote(cliente, a),
             "ocupado": lambda: esc_ocupado(cliente, a),

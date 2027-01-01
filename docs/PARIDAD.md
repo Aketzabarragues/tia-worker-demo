@@ -33,7 +33,27 @@ la Fase 2; `CLIENTE` = solo en `tia_ops_worker` (validaciones puras).
 | `exportar_tablas` | exportar.py:150 | `(portal, plc, destino, nombres=None, *, mantener_estructura)` | mismo shape | igual; `mantener_estructura` OBLIGATORIO (con False la transaccion muere al reimportar) | NUEVO `exportar_tablas` (sin export_format) |
 | `importar_bloques` | importar.py:31 | `(portal, plc, origen, carpeta_destino="")` | `{"importado_de", "carpeta_destino", "num_ficheros", "ficheros": [relativas con "/"]}` | `Se requiere la carpeta de origen.` / no existe / vacio | NUEVO `importar_bloques` (sin target_folder_path si carpeta_destino vacia) |
 | `importar_tablas` | importar.py:90 | `(portal, plc, origen, carpeta_destino="")` | mismo shape | igual | NUEVO `importar_tablas` |
-| `leer_resultado` | compilar.py:57 | `(resultado)` | `{"estado", "errores", "avisos", "resumen", "legible"}` | — | interno: Compilar.MensajesDe |
+| `leer_resultado` | compilar.py:57 | `(resultado)` | `{"estado", "errores", "avisos", "resumen", "legible"}` | — | interno: Compilar.LeerResultado |
+
+## Compilar: wrapper vs Openness directo (V21)
+
+La app usa el wrapper `siemens_tia_scripting`; el worker usa Openness
+directo (verificado en `Siemens.Engineering.Base.xml` /
+`Siemens.Engineering.Step7.xml` de V21). Correspondencia campo a campo:
+
+| Wrapper (app) | Openness directo (worker) |
+|---|---|
+| `plc.compile_software()` | `plcSoftware.GetService<ICompilable>().Compile()` (Step7.xml:8425) |
+| `bloque.compile()` | `bloque.GetService<ICompilable>().Compile()` (Step7.xml:4516) |
+| `bloque.is_consistent()` | propiedad `PlcBlock.IsConsistent` (Step7.xml:4607) |
+| `get_result_state()` (int 0/20) | `CompilerResult.State` (`CompilerResultState`: Success/Information/Warning/Error; Base.xml:870-875) |
+| `get_errors()` | recorrido del árbol `CompilerResult.Messages` con `State == Error` (Base.xml:852-857, 1007-1012) |
+| `get_warnings()` | recorrido con `State == Warning` |
+| `get_all_messages()` | recorrido completo del árbol `Messages`/`Description` (Base.xml:1025-1030); la última `Description` que empieza por `Compiling finished` es el resumen |
+| `ErrorCount`/`WarningCount` | propiedades `CompilerResult.ErrorCount`/`WarningCount` (Base.xml:864-881) |
+
+`PlcSoftware.Compile` NO existe en V21: la compilación es el servicio
+`ICompilable` (runtime: `CompileProvider`, Base.xml:640-643, 746-751).
 
 No se portan `save_project`/`close_project` (proyecto.py:7-8).
 

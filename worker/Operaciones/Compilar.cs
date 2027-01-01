@@ -1,12 +1,16 @@
 // Operaciones de compilacion: compilar_plc y compilar_bloques.
 // Replica zc_suite/tia_ops/compilar.py. TIA NO admite compile dentro de
-// transaccion: se compila FUERA (compilar.py:38-39). La API de compilacion
-// (Compile/IsConsistent/ExecutionResult) no esta en los stubs: se invoca
-// por reflexion y, si falta, api_no_verificada. NO cancelable.
+// transaccion: se compila FUERA (compilar.py:38-39). API real V21
+// (verificado en Siemens.Engineering.Base.xml / Step7.xml):
+//   ICompilable via GetService<ICompilable>() (Base.xml:1196-1206;
+//   PlcSoftware.GetService Step7.xml:8425, PlcBlock.GetService :4516)
+//   -> Compile() -> CompilerResult (Base.xml:752-906)
+//   PlcBlock.IsConsistent es PROPIEDAD (Step7.xml:4607).
+// NO cancelable.
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using Newtonsoft.Json.Linq;
+using Siemens.Engineering.Compiler;
 using Siemens.Engineering.SW;
 using Siemens.Engineering.SW.Blocks;
 
@@ -24,11 +28,32 @@ namespace TiaWorker.Operaciones
             ExigirResolvedor();
             string plc = peticion.TextoRequerido("plc");
             PlcSoftware software = PlcRequerido(plc);
-            object resultado = Invocar(software, "Compile");
-            var mensajes = MensajesDe(resultado);
+            CompilerResult resultado;
+            try
+            {
+                resultado = software.GetService<ICompilable>().Compile();
+            }
+            catch (Exception exc)
+            {
+                // Literal de la app (compilar.py:131-134).
+                throw new ErrorWorkerExcepcion(TiposError.ErrorInterno,
+                    "No se pudo compilar el software del PLC '" + plc + "': " +
+                    exc.GetType().Name + ": " + exc.Message);
+            }
+            Mensajes mensajes = LeerResultado(resultado);
+            if (!mensajes.Legible)
+            {
+                // Literal de la app (compilar.py:137-142).
+                throw new ErrorWorkerExcepcion(TiposError.ErrorInterno,
+                    "Se compilo el software del PLC '" + plc +
+                    "' pero TIA lanzo al leer el resultado de compilar: " +
+                    "no se puede confirmar si compilo sin errores.");
+            }
             return new Dictionary<string, object>
             {
-                ["tiene_errores"] = mensajes.Error,
+                // compilar.py:143: tiene_errores = bool(errores) or bool(estado).
+                ["tiene_errores"] = mensajes.Errores.Count > 0 ||
+                    resultado.State == CompilerResultState.Error,
                 ["errores"] = mensajes.Errores,
                 ["avisos"] = mensajes.Avisos,
                 ["resumen"] = mensajes.Resumen,
@@ -72,41 +97,41 @@ namespace TiaWorker.Operaciones
                     noEncontrados.Add(nombre);
                     continue;
                 }
-                bool consistente = EsConsistente(bloque);
-                if (consistente)
+                if (EsConsistente(bloque))
                 {
                     sinCambios.Add(nombre);
                     continue;
                 }
                 try
                 {
-                    object resultado = Invocar(bloque, "Compile");
-                    var mensajes = MensajesDe(resultado);
-                    bool tieneErrores = mensajes.Error || !EsConsistente(bloque);
+                    CompilerResult resultado =
+                        bloque.GetService<ICompilable>().Compile();
+                    Mensajes mensajes = LeerResultado(resultado);
+                    // compilar.py:228: bool(errores) or not is_consistent().
+                    bool tieneErrores = mensajes.Errores.Count > 0 ||
+                        !EsConsistente(bloque);
                     var entrada = new JObject();
                     entrada["nombre"] = nombre;
                     entrada["tiene_errores"] = tieneErrores;
                     entrada["mensajes"] = new JArray(mensajes.Errores);
                     entrada["avisos"] = new JArray(mensajes.Avisos);
-                    entrada["era_inconsistente"] = true;
+                    entrada["era_inconsistente"] = true; // compilar.py:235
                     compilados.Add(entrada);
                     if (tieneErrores)
                     {
                         conErrores.Add(nombre);
                     }
                 }
-                catch (ErrorWorkerExcepcion)
-                {
-                    throw;
-                }
                 catch (Exception exc)
                 {
+                    // compilar.py:213-217: se anota y se sigue.
                     var entrada = new JObject();
                     entrada["nombre"] = nombre;
                     entrada["error"] = exc.GetType().Name + ": " + exc.Message;
                     errores.Add(entrada);
                 }
-                EmitirProgreso(peticion, actual, ((JArray)nombresToken).Count, "compilar_bloques: " + nombre);
+                EmitirProgreso(peticion, actual, ((JArray)nombresToken).Count,
+                    "compilar_bloques: " + nombre);
             }
             var respuesta = new JObject();
             respuesta["compilados"] = compilados;
@@ -135,89 +160,13 @@ namespace TiaWorker.Operaciones
             return total;
         }
 
-        private static bool EsConsistente(object objetivo)
+        // compilar.py:205-209: si IsConsistent lanza, se asume NO
+        // consistente y se compila igualmente.
+        private static bool EsConsistente(PlcBlock bloque)
         {
             try
             {
-                PropertyInfo propiedad = objetivo.GetType().GetProperty("IsConsistent");
-                return propiedad != null && propiedad.GetValue(objetivo, null) is bool valor && valor;
-            }
-            catch (Exception)
-            {
-                return false; // compilar.py:206-209: si lanza, se asume no consistente
-            }
-        }
-
-        private static object Invocar(object objetivo, string nombre)
-        {
-            MethodInfo metodo = objetivo.GetType().GetMethod(nombre,
-                BindingFlags.Public | BindingFlags.Instance);
-            if (metodo == null)
-            {
-                throw new ErrorWorkerExcepcion(TiposError.ApiNoVerificada,
-                    "no se encontró el método '" + nombre + "' en " +
-                    objetivo.GetType().Name + " (API de compilación no verificada)");
-            }
-            try
-            {
-                return metodo.Invoke(objetivo, null);
-            }
-            catch (TargetInvocationException exc)
-            {
-                throw new ErrorWorkerExcepcion(TiposError.ErrorInterno,
-                    "no se pudo compilar: " + exc.InnerException?.Message);
-            }
-        }
-
-        // Replica leer_resultado (compilar.py:57-103): errores/avisos del
-        // ExecutionResult y resumen "Compiling finished" (compilar.py:54).
-        private static Mensajes MensajesDe(object resultado)
-        {
-            var mensajes = new Mensajes();
-            if (resultado == null)
-            {
-                mensajes.Error = false;
-                return mensajes;
-            }
-            foreach (string nombre in new[] { "GetErrors", "GetWarnings", "GetAllMessages" })
-            {
-                MethodInfo metodo = resultado.GetType().GetMethod(nombre);
-                if (metodo == null)
-                {
-                    continue;
-                }
-                foreach (object linea in (System.Collections.IEnumerable)metodo.Invoke(resultado, null))
-                {
-                    string texto = Convert.ToString(linea);
-                    if (texto == null)
-                    {
-                        continue;
-                    }
-                    if (texto.StartsWith("Compiling finished", StringComparison.Ordinal))
-                    {
-                        mensajes.Resumen = texto;
-                    }
-                    else if (nombre == "GetErrors")
-                    {
-                        mensajes.Errores.Add(texto);
-                    }
-                    else if (nombre == "GetWarnings")
-                    {
-                        mensajes.Avisos.Add(texto);
-                    }
-                }
-            }
-            mensajes.Error = mensajes.Errores.Count > 0 || EstadoConErrores(resultado);
-            return mensajes;
-        }
-
-        private static bool EstadoConErrores(object resultado)
-        {
-            try
-            {
-                PropertyInfo propiedad = resultado.GetType().GetProperty("ResultState");
-                object estado = propiedad?.GetValue(resultado, null);
-                return estado is int numero && numero != 0;
+                return bloque.IsConsistent;
             }
             catch (Exception)
             {
@@ -225,9 +174,52 @@ namespace TiaWorker.Operaciones
             }
         }
 
+        // Replica leer_resultado (compilar.py:57-103) sobre
+        // CompilerResult: el arbol Messages se recorre en profundidad
+        // (Base.xml:852-857, 1007-1012); State==Error -> errores,
+        // State==Warning -> avisos; la ultima descripcion que empieza
+        // por "Compiling finished" es el resumen (compilar.py:54, 96).
+        private static Mensajes LeerResultado(CompilerResult resultado)
+        {
+            var mensajes = new Mensajes { Legible = true };
+            try
+            {
+                Recorrer(resultado.Messages, mensajes);
+            }
+            catch (Exception)
+            {
+                mensajes.Legible = false; // compilar.py:81-84
+            }
+            return mensajes;
+        }
+
+        private static void Recorrer(
+            CompilerResultMessageComposition mensajes, Mensajes destino)
+        {
+            for (int i = 0; i < mensajes.Count; i++)
+            {
+                CompilerResultMessage mensaje = mensajes[i]; // indexador this[int]
+                string descripcion = mensaje.Description;
+                if (descripcion != null &&
+                    descripcion.StartsWith("Compiling finished", StringComparison.Ordinal))
+                {
+                    destino.Resumen = descripcion;
+                }
+                else if (mensaje.State == CompilerResultState.Error)
+                {
+                    destino.Errores.Add(descripcion);
+                }
+                else if (mensaje.State == CompilerResultState.Warning)
+                {
+                    destino.Avisos.Add(descripcion);
+                }
+                Recorrer(mensaje.Messages, destino);
+            }
+        }
+
         private sealed class Mensajes
         {
-            public bool Error;
+            public bool Legible;
             public List<string> Errores = new List<string>();
             public List<string> Avisos = new List<string>();
             public string Resumen = string.Empty;
