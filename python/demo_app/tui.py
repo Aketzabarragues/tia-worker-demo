@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from demo_app import protocolo as p
+from demo_app import tia_ops_worker as tw
 from demo_app.cliente import Cliente
 
 AVISO_ESCRITURAS = (
@@ -48,7 +49,22 @@ MENU = """
  20. Escanear tablas de tags
  21. Escanear tipos de usuario (UDT)
  22. Listar dispositivos
- 23. Salir
+ 23. Exportar bloques (tia_ops_worker)
+ 24. Exportar tablas (tia_ops_worker)
+ 25. Importar bloques (tia_ops_worker)
+ 26. Importar tablas (tia_ops_worker)
+ 27. Compilar PLC (tia_ops_worker)
+ 28. Compilar bloques (tia_ops_worker)
+ 29. Leer bloques (tia_ops_worker)
+ 30. Escanear bloques (tia_ops_worker)
+ 31. Escanear tablas (tia_ops_worker)
+ 32. Escanear tipos de usuario (tia_ops_worker)
+ 33. Leer constantes (tia_ops_worker)
+ 34. Cambiar valor de constante (tia_ops_worker)
+ 35. Renombrar constante (tia_ops_worker)
+ 36. Aplicar cambios en lote (tia_ops_worker)
+ 37. Abrir proyecto (tia_ops_worker)
+ 38. Salir
 """
 
 
@@ -340,6 +356,165 @@ def accion_escanear_tipos_usuario(cliente: Cliente) -> None:
         print(f"  {len(tipos)} tipos, duracion_ms: {(respuesta.data or {}).get('duracion_ms')}")
 
 
+def _mostrar_trabajo(cliente: Cliente, descripcion: str) -> None:
+    """Progreso de tia_ops_worker: imprime cada evento de progreso."""
+    def _progreso(evento: dict) -> None:
+        print(f"  [{descripcion}] {evento.get('actual')}/{evento.get('total')} "
+              f"{evento.get('texto')}")
+    cliente.poner_callback_progreso(_progreso)
+
+
+def _ejecutar_trabajo(cliente: Cliente, descripcion: str, funcion) -> None:
+    _mostrar_trabajo(cliente, descripcion)
+    try:
+        resultado = funcion()
+    except tw.OperacionError as exc:
+        print(f"Error: {exc}")
+    except tw.TIAError as exc:
+        print(f"Error de TIA: {exc}")
+    else:
+        print(f"[{descripcion}] {json.dumps(resultado, ensure_ascii=False)}")
+    finally:
+        cliente.poner_callback_progreso(None)
+
+
+def accion_exportar_bloques_tia(cliente: Cliente) -> None:
+    plc = pedir("Plc", "PLC_1")
+    destino = pedir("Carpeta de destino", "exportaciones")
+    nombres_txt = pedir("Nombres separados por coma (vacio = todos)", "")
+    nombres = [n.strip() for n in nombres_txt.split(",") if n.strip()] or None
+    _ejecutar_trabajo(cliente, "exportar_bloques",
+                      lambda: tw.exportar_bloques(cliente, plc, destino, nombres))
+
+
+def accion_exportar_tablas_tia(cliente: Cliente) -> None:
+    plc = pedir("Plc", "PLC_1")
+    destino = pedir("Carpeta de destino", "exportaciones_tablas")
+    nombres_txt = pedir("Nombres separados por coma (vacio = todas)", "")
+    nombres = [n.strip() for n in nombres_txt.split(",") if n.strip()] or None
+    _ejecutar_trabajo(cliente, "exportar_tablas",
+                      lambda: tw.exportar_tablas(cliente, plc, destino, nombres,
+                                                 mantener_estructura=True))
+
+
+def accion_importar_bloques_tia(cliente: Cliente) -> None:
+    plc = pedir("Plc", "PLC_1")
+    origen = pedir("Carpeta de origen", "importaciones")
+    carpeta = pedir("Carpeta destino en TIA (vacio = raiz)", "")
+    _ejecutar_trabajo(cliente, "importar_bloques",
+                      lambda: tw.importar_bloques(cliente, plc, origen, carpeta))
+
+
+def accion_importar_tablas_tia(cliente: Cliente) -> None:
+    plc = pedir("Plc", "PLC_1")
+    origen = pedir("Carpeta de origen", "importaciones_tablas")
+    carpeta = pedir("Carpeta destino en TIA (vacio = raiz)", "")
+    _ejecutar_trabajo(cliente, "importar_tablas",
+                      lambda: tw.importar_tablas(cliente, plc, origen, carpeta))
+
+
+def accion_compilar_plc_tia(cliente: Cliente) -> None:
+    plc = pedir("Plc", "PLC_1")
+    _ejecutar_trabajo(cliente, "compilar_plc", lambda: tw.compilar_plc(cliente, plc))
+
+
+def accion_compilar_bloques_tia(cliente: Cliente) -> None:
+    plc = pedir("Plc", "PLC_1")
+    nombres = [n.strip() for n in pedir("Bloques separados por coma", "FB1").split(",")]
+    _ejecutar_trabajo(cliente, "compilar_bloques",
+                      lambda: tw.compilar_bloques(cliente, plc, nombres))
+
+
+def accion_leer_bloques_tia(cliente: Cliente) -> None:
+    plc = pedir("Plc", "PLC_1")
+    nombres = [n.strip() for n in pedir("Bloques separados por coma", "FB1,DB1").split(",")]
+    _ejecutar_trabajo(cliente, "leer_bloques",
+                      lambda: tw.leer_bloques(cliente, plc, nombres))
+
+
+def accion_escanear_bloques_tia(cliente: Cliente) -> None:
+    plc = pedir("Plc", "PLC_1")
+    _ejecutar_trabajo(cliente, "escanear_bloques", lambda: tw.escanear_bloques(cliente, plc))
+
+
+def accion_escanear_tablas_tia(cliente: Cliente) -> None:
+    plc = pedir("Plc", "PLC_1")
+    _ejecutar_trabajo(cliente, "escanear_tablas_tags",
+                      lambda: tw.escanear_tablas_tags(cliente, plc))
+
+
+def accion_escanear_tipos_tia(cliente: Cliente) -> None:
+    plc = pedir("Plc", "PLC_1")
+    _ejecutar_trabajo(cliente, "escanear_tipos_de_usuario",
+                      lambda: tw.escanear_tipos_de_usuario(cliente, plc))
+
+
+def accion_leer_constantes_tia(cliente: Cliente) -> None:
+    plc = pedir("Plc", "PLC_1")
+    tabla = pedir("Tabla", "Variables")
+    _ejecutar_trabajo(cliente, "leer_constantes",
+                      lambda: tw.leer_constantes(cliente, plc, tabla))
+
+
+def accion_cambiar_valor_constante_tia(cliente: Cliente) -> None:
+    if not confirmar_copia():
+        print("Cancelado.")
+        return
+    plc = pedir("Plc", "PLC_1")
+    tabla = pedir("Tabla", "Variables")
+    nombre = pedir("Constante", "POTENCIA")
+    valor = pedir("Valor", "42")
+
+    def _trabajo():
+        with tw.transaccion(cliente, "cambiar valor constante"):
+            return tw.cambiar_valor(cliente, plc, tabla, nombre, valor)
+
+    _ejecutar_trabajo(cliente, "cambiar_valor", _trabajo)
+
+
+def accion_renombrar_constante_tia(cliente: Cliente) -> None:
+    if not confirmar_copia():
+        print("Cancelado.")
+        return
+    plc = pedir("Plc", "PLC_1")
+    tabla = pedir("Tabla", "Variables")
+    nombre = pedir("Constante", "TIEMPO")
+    nuevo = pedir("Nuevo nombre", "TIEMPO2")
+
+    def _trabajo():
+        with tw.transaccion(cliente, "renombrar constante"):
+            return tw.renombrar(cliente, plc, tabla, nombre, nuevo)
+
+    _ejecutar_trabajo(cliente, "renombrar_constante", _trabajo)
+
+
+def accion_aplicar_cambios_tia(cliente: Cliente) -> None:
+    if not confirmar_copia():
+        print("Cancelado.")
+        return
+    plc = pedir("Plc", "PLC_1")
+    bloque = pedir("Bloque", "FB1")
+    numero_txt = pedir("Numero (vacio = sin cambio)", "")
+    nombre = pedir("Nombre (vacio = sin cambio)", "")
+
+    def _trabajo():
+        cambios: dict[str, str | int] = {}
+        if numero_txt:
+            cambios["Number"] = tw.validar_numero(numero_txt)
+        if nombre:
+            cambios["Name"] = tw.validar_nombre(nombre)
+        with tw.transaccion(cliente, "aplicar cambios"):
+            return tw.aplicar_cambios(cliente, plc, bloque, cambios)
+
+    _ejecutar_trabajo(cliente, "aplicar_cambios", _trabajo)
+
+
+def accion_abrir_proyecto_tia(cliente: Cliente) -> None:
+    ruta = pedir("Ruta del proyecto (.apXX)", r"C:\Proyectos\Prueba.ap21")
+    _ejecutar_trabajo(cliente, "abrir_proyecto",
+                      lambda: tw.abrir_proyecto(cliente, ruta))
+
+
 def accion_reiniciar(cliente: Cliente) -> None:
     cliente.reiniciar()
     print("Worker reiniciado.")
@@ -420,6 +595,36 @@ def main(argv: list[str] | None = None) -> int:
                 elif opcion == "22":
                     accion_listar_dispositivos(cliente)
                 elif opcion == "23":
+                    accion_exportar_bloques_tia(cliente)
+                elif opcion == "24":
+                    accion_exportar_tablas_tia(cliente)
+                elif opcion == "25":
+                    accion_importar_bloques_tia(cliente)
+                elif opcion == "26":
+                    accion_importar_tablas_tia(cliente)
+                elif opcion == "27":
+                    accion_compilar_plc_tia(cliente)
+                elif opcion == "28":
+                    accion_compilar_bloques_tia(cliente)
+                elif opcion == "29":
+                    accion_leer_bloques_tia(cliente)
+                elif opcion == "30":
+                    accion_escanear_bloques_tia(cliente)
+                elif opcion == "31":
+                    accion_escanear_tablas_tia(cliente)
+                elif opcion == "32":
+                    accion_escanear_tipos_tia(cliente)
+                elif opcion == "33":
+                    accion_leer_constantes_tia(cliente)
+                elif opcion == "34":
+                    accion_cambiar_valor_constante_tia(cliente)
+                elif opcion == "35":
+                    accion_renombrar_constante_tia(cliente)
+                elif opcion == "36":
+                    accion_aplicar_cambios_tia(cliente)
+                elif opcion == "37":
+                    accion_abrir_proyecto_tia(cliente)
+                elif opcion == "38":
                     break
                 else:
                     print("Opción no reconocida.")

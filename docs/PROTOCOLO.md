@@ -1,8 +1,9 @@
 # Protocolo del worker
 
 Transporte: proceso con stdin/stdout, **una línea JSON por mensaje, UTF-8**.
-stdout del worker: SOLO respuestas JSON. stderr: SOLO logs. Sin eventos de
-progreso. Una petición a la vez (el cliente serializa con un lock).
+stdout del worker: SOLO respuestas JSON y eventos de progreso (Fase 2,
+ver "Eventos de progreso"). stderr: SOLO logs. Una petición a la vez
+(el cliente serializa con un lock; la segunda concurrente recibe `ocupado`).
 
 ## Mensajes
 
@@ -62,7 +63,7 @@ Reglas:
 | `worker_muerto` | cliente | el worker murió (EOF inesperado o pipe roto) |
 | `respuesta_invalida` | cliente | línea de respuesta no parseable o id desincronizado |
 
-## Operaciones (28) — un ejemplo cada una
+## Operaciones (42) — un ejemplo cada una
 
 Las escrituras solo funcionan con `--permitir-escritura` (y `--permitir-crear`
 para `crear_proyecto`). El worker falso acepta los mismos mensajes.
@@ -386,3 +387,131 @@ con un pid válido; "transaccion" = además `transaccion_iniciar`.
 
 Nota: en el worker real, C13 con transacción activa revertiría (caso positivo
 cubierto por la suite Python y por PRUEBAS_WINDOWS punto 5).
+
+## Eventos de progreso (Fase 2)
+
+Las operaciones largas (exportar, importar, compilar, aplicar_cambios,
+escaneos, leer_bloques) emiten eventos SIN respuesta final antes de la
+respuesta:
+
+```json
+{"evento": "progreso", "id": 7, "actual": 2, "total": 5, "texto": "exportar_bloques: FB1"}
+```
+
+Se distinguen de la respuesta final por el campo `evento` presente: si
+una línea JSON descodificada tiene `evento == "progreso"`, es un evento
+y el cliente lo entrega a su callback de progreso y sigue esperando; si
+no, es la respuesta final (`ok`/`error`). Una petición sigue teniendo
+UNA respuesta final, en el mismo orden.
+
+## Cancelación
+
+La operación `cancelar` (sin args; respuesta `{"cancelado": true}`) marca
+una bandera que los lotes consultan ENTRE elemento y elemento (nunca a
+mitad de elemento). Si un lote la detecta, termina con error tipado
+`cancelado` (`El trabajo fue cancelado.`). Con transacción abierta, el
+context manager `transaccion()` del cliente hace rollback. Compilar NO
+es cancelable: `compilar_plc`/`compilar_bloques` no consultan la bandera.
+
+## Ocupado
+
+Una segunda petición mientras hay una en curso devuelve error tipado
+`ocupado` (`Hay un trabajo en curso: Espera a que termine.`) en vez de
+esperar. El worker es síncrono: lo aplica el cliente.
+
+## Operaciones nuevas (Fase 2, 29–42)
+
+Replica de `zc_suite/tia_ops` (ver `docs/PARIDAD.md`). Cada operación
+nueva tiene un fichero por área en `worker/Operaciones/`.
+
+### 29. `leer_bloques` — args `{"plc", "nombres": [str]}`
+
+Subset por nombres, EN EL ORDEN PEDIDO; los inexistentes se saltan en
+silencio. Respuesta: `{"bloques": [...]}` con el mismo DTO que
+`escanear_bloques`.
+
+### 30. `aplicar_cambios` — args `{"plc", "bloque", "cambios": {propiedad: valor}}`
+
+Lote sobre un bloque en ORDEN_CAMBIO=("Number","Name"); claves
+desconocidas -> `parametros_invalidos`. Exige `--permitir-escritura` y
+transacción activa. Respuesta: `{"bloque": <nombre ORIGINAL>, "cambios": [{"propiedad", "valor"}]}`.
+
+### 31. `compilar_plc` — args `{"plc"}`
+
+FUERA de transacción (TIA no la admite dentro). Respuesta:
+`{"tiene_errores": bool, "errores": [str], "avisos": [str], "resumen": str}`.
+
+### 32. `compilar_bloques` — args `{"plc", "nombres": [str]}`
+
+Lista vacía -> `parametros_invalidos` con el mensaje de la app.
+Respuesta: `{"compilados": [{"nombre", "tiene_errores", "mensajes", "avisos", "era_inconsistente"}], "sin_cambios", "no_encontrados", "errores": [{"nombre", "error"}], "con_errores", "n_compilados_ok", "n_compilados_error", "n_sin_cambios", "n_no_encontrados", "n_errores"}`.
+
+### 33. `leer_constantes` — args `{"plc", "tabla"}`
+
+Respuesta: `{"constantes": [{"nombre", "valor"}]}`.
+
+### 34. `cambiar_valor` — args `{"plc", "tabla", "nombre", "valor"}`
+
+Exige escritura y transacción. Respuesta: `{"nombre", "valor"}`.
+Relee y compara: si no cambió, error `fallo_silencioso` con valor
+anterior y releído.
+
+### 35. `renombrar_constante` — args `{"plc", "tabla", "nombre", "nuevo_nombre"}`
+
+Equivalente de `renombrar` de la app (nombre inequívoco en el
+protocolo). Respuesta: `{"nombre", "nuevo_nombre"}`.
+
+### 36. `exportar_bloques` — args `{"plc", "destino", "nombres": [str]|null, "mantener_estructura": bool}`
+
+Formato SimaticSD (`export_format="SimaticSD"`). `nombres` ausente o
+`null` = todos; lista vacía -> `parametros_invalidos`. Respuesta:
+`{"exportado_a", "cantidad", "nombres", "omitidos"}`.
+
+### 37. `exportar_tablas` — args `{"plc", "destino", "nombres": [str]|null, "mantener_estructura": bool}`
+
+SIN `export_format` (las tablas no lo aceptan). `mantener_estructura`
+es OBLIGATORIO: con `false` la transacción muere al reimportar.
+Respuesta: igual que `exportar_bloques`.
+
+### 38. `importar_bloques` — args `{"plc", "origen", "carpeta_destino": ""}`
+
+REGLA CRÍTICA: NO se pasa `target_folder_path` si `carpeta_destino`
+está vacía (rompe el match UPDATE de V21); sin él TIA escanea
+recursivamente y hace match por nombre conservando la ruta relativa.
+Respuesta: `{"importado_de", "carpeta_destino", "num_ficheros", "ficheros": [relativas con "/"]}`.
+
+### 39. `importar_tablas` — args `{"plc", "origen", "carpeta_destino": ""}`
+
+Igual que `importar_bloques`.
+
+### 40. `abrir_proyecto` — args `{"ruta"}`
+
+Valida que el fichero existe en disco ANTES de abrir. Respuesta:
+`{"abierto": true, "ruta"}`.
+
+### 41. `cancelar` — sin args
+
+Respuesta: `{"cancelado": true}`. Ver Cancelación.
+
+### 42. `escanear_tipos_de_usuario` — args `{"plc"}`
+
+Alias del nombre de la app de `escanear_tipos_usuario` (misma respuesta).
+
+## Casos de contrato C29–C42
+
+| # | op | args | precondition | respuesta esperada |
+|---|---|---|---|---|
+| C29 | `leer_bloques` | `{"plc": "PLC_1", "nombres": ["FB1", "FALTA"]}` | conectado | ok; clave `bloques` (solo FB1) |
+| C30 | `aplicar_cambios` | `{"plc": "PLC_1", "bloque": "FB1", "cambios": {"Number": 3}}` | transaccion | ok; claves `bloque`, `cambios` |
+| C31 | `compilar_plc` | `{"plc": "PLC_1"}` | conectado | ok; claves `tiene_errores`, `errores`, `avisos`, `resumen` |
+| C32 | `compilar_bloques` | `{"plc": "PLC_1", "nombres": ["FB1", "FALTA"]}` | conectado | ok; claves `compilados`, `sin_cambios`, `no_encontrados`, `errores`, `con_errores`, `n_*` |
+| C33 | `leer_constantes` | `{"plc": "PLC_1", "tabla": "Variables"}` | conectado | ok; clave `constantes` |
+| C34 | `cambiar_valor` | `{"plc": "PLC_1", "tabla": "Variables", "nombre": "POTENCIA", "valor": "42"}` | transaccion | ok; claves `nombre`, `valor` |
+| C35 | `renombrar_constante` | `{"plc": "PLC_1", "tabla": "Variables", "nombre": "TIEMPO", "nuevo_nombre": "TIEMPO2"}` | transaccion | ok; claves `nombre`, `nuevo_nombre` |
+| C36 | `exportar_bloques` | `{"plc": "PLC_1", "destino": <tmp>, "nombres": ["FB1"], "mantener_estructura": false}` | conectado | ok; claves `exportado_a`, `cantidad`, `nombres`, `omitidos` |
+| C37 | `exportar_tablas` | `{"plc": "PLC_1", "destino": <tmp>, "mantener_estructura": true}` | conectado | ok; claves `exportado_a`, `cantidad`, `nombres`, `omitidos` |
+| C38 | `importar_bloques` | `{"plc": "PLC_1", "origen": <tmp>}` | conectado | ok; claves `importado_de`, `carpeta_destino`, `num_ficheros`, `ficheros` |
+| C39 | `importar_tablas` | `{"plc": "PLC_1", "origen": <tmp>}` | conectado | ok; mismas claves |
+| C40 | `abrir_proyecto` | `{"ruta": <tmp>/Prueba.ap21}` | conectado | ok; claves `abierto`, `ruta` |
+| C41 | `cancelar` | `{}` | — | ok; clave `cancelado` |
+| C42 | `escanear_tipos_de_usuario` | `{"plc": "PLC_1"}` | conectado | ok; claves `tipos`, `duracion_ms` |

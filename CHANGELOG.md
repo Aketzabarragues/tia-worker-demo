@@ -7,6 +7,22 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Added
 
+- 2027-01-01: Fase 2 — replica de TODO el contacto con TIA de
+  `zc-automation-suite` en el worker C# + cliente Python. 14 operaciones
+  nuevas (42 en total): `leer_bloques`, `aplicar_cambios`, `compilar_plc`,
+  `compilar_bloques`, `leer_constantes`, `cambiar_valor`,
+  `renombrar_constante`, `exportar_bloques`, `exportar_tablas`,
+  `importar_bloques`, `importar_tablas`, `abrir_proyecto`, `cancelar` y
+  alias `escanear_tipos_de_usuario`, en ficheros por área
+  (`Bloques.cs`, `Constantes.cs`, `Compilar.cs`, `ExportarImportar.cs`,
+  `Proyecto.cs`). Cliente: eventos de progreso, `ocupado`, reconexión
+  tras timeout. Nueva capa `python/demo_app/tia_ops_worker/` con las
+  MISMAS funciones que `zc_suite.tia_ops` (context manager
+  `transaccion()`, `TRADUCCIONES_SDK`, validaciones literales). TUI con
+  15 trabajos reales usando solo `tia_ops_worker`. Docs: `docs/PARIDAD.md`
+  y `docs/PROTOCOLO.md` (C29–C42). Compilar/exportar/importar/constantes
+  invocan la API por reflexión (no está en los stubs): no verificado
+  contra TIA real (`docs/NO_VERIFICADO.md`).
 - 2026-12-25: Preparación de Windows SIN el SDK de .NET (máquina objetivo:
   solo puede instalar Python): `worker/tools/` versiona el compilador
   Roslyn net472 (`roslyn_net472/`, de Microsoft.Net.Compilers.Toolset

@@ -1,0 +1,97 @@
+# Paridad con zc-automation-suite
+
+Fuente: `backend/zc_suite/tia_ops/` y `backend/zc_suite/nucleo/tia/`
+(solo lectura). La capa `python/demo_app/tia_ops_worker/` expone las
+mismas funciones publicas que `zc_suite.tia_ops`, con `cliente` en lugar
+de `portal` y devolviendo las MISMAS formas primitivas (listas/dicts
+planos; el cliente desenvuelve `{"plcs": ...}` del worker).
+
+Convencion: `OK` = ya existia en el worker; `NUEVO` = operacion nueva de
+la Fase 2; `CLIENTE` = solo en `tia_ops_worker` (validaciones puras).
+
+## Funciones publicas de tia_ops
+
+| Funcion (app) | Linea | Parametros | Resultado exacto | Errores (mensaje literal) | Worker |
+|---|---|---|---|---|---|
+| `abrir_proyecto` | proyecto.py:22 | `(portal, ruta)` | `{"abierto": true, "ruta": str}` | `Se requiere la ruta del proyecto.` / `El archivo de proyecto no existe: '{ruta}'.` / `No se pudo abrir el proyecto '{ruta}': {exc}` | NUEVO `abrir_proyecto` (Proyecto.cs) |
+| `listar_plcs` | proyecto.py:49 | `(portal)` | `list[{"nombre": str, "designacion": str}]` | `No hay ningun proyecto abierto en TIA Portal. Abre el proyecto y repite.` | OK `listar_plcs` (designacion via GetAttribute tolerante) |
+| `info_proyecto` | proyecto.py:72 | `(portal)` | `{"nombre": str, "ruta": str}` ("" si falta) | — | OK `proyecto_info` |
+| `escanear_tablas_tags` | tablas.py:16 | `(portal, plc)` | `list[{"nombre": str, "ruta": str}]` | PLC no encontrado (ver resolvers) | OK `escanear_tablas_tags` |
+| `escanear_bloques` | bloques.py:92 | `(portal, plc)` | `list[{"nombre", "numero": int\|None, "tipo", "ruta", "extended": {title, author, version, programming_language, memory_layout}}]` | PLC no encontrado | OK `escanear_bloques` |
+| `leer_bloques` | bloques.py:133 | `(portal, plc, nombres)` | misma forma; orden pedido; inexistentes saltados en silencio | PLC no encontrado | NUEVO `leer_bloques` (Bloques.cs) |
+| `escanear_tipos_de_usuario` | bloques.py:164 | `(portal, plc)` | misma forma; `tipo` siempre "UDT", `numero` siempre None | PLC no encontrado | OK `escanear_tipos_usuario` + alias `escanear_tipos_de_usuario` |
+| `validar_numero` | bloques.py:201 | `(valor)` | `int` | `El numero de bloque no es valido: se recibio {valor!r}. Debe ser un numero entero (0, 1, 2, ...).` | CLIENTE |
+| `validar_nombre` | bloques.py:237 | `(valor)` | `str` strippeada | `El nombre del bloque no es valido: se recibio {valor!r}. Debe ser una cadena no vacia.` | CLIENTE |
+| `cambiar_propiedad` | bloques.py:257 | `(portal, plc, bloque, propiedad, valor)` | `{"bloque", "propiedad", "valor"}` | propiedad no editable: `La propiedad '{propiedad}' de un bloque no se puede cambiar. Editables: ['Name', 'Number'].`; fallo silencioso con valor anterior y releido | OK `cambiar_propiedad` |
+| `aplicar_cambios` | bloques.py:317 | `(portal, plc, bloque, cambios)` | `{"bloque": <original>, "cambios": [{"propiedad", "valor"}]}` en ORDEN_CAMBIO=("Number","Name") | `Propiedades de bloque no editables: {desconocidas}. Editables: ['Name', 'Number'].` | NUEVO `aplicar_cambios` (Bloques.cs) |
+| `leer_constantes` | constantes.py:32 | `(portal, plc, tabla)` | `list[{"nombre": str, "valor": str}]` | PLC/tabla no encontrados | NUEVO `leer_constantes` (Constantes.cs) |
+| `cambiar_valor` | constantes.py:65 | `(portal, plc, tabla, nombre, valor)` | `{"nombre", "valor"}` | `Constante '{nombre}' no encontrada en la tabla '{tabla}'.` + fallo silencioso | NUEVO `cambiar_valor` |
+| `renombrar` | constantes.py:109 | `(portal, plc, tabla, nombre, nuevo_nombre)` | `{"nombre", "nuevo_nombre"}` | igual que cambiar_valor | NUEVO `renombrar_constante` (protocolo inequívoco) |
+| `compilar_plc` | compilar.py:111 | `(portal, plc)` | `{"tiene_errores": bool, "errores": [str], "avisos": [str], "resumen": str}` | `No se pudo compilar el software del PLC '{plc}': ...` | NUEVO `compilar_plc` (Compilar.cs; FUERA de transaccion) |
+| `compilar_bloques` | compilar.py:156 | `(portal, plc, nombres)` | `{"compilados": [{"nombre", "tiene_errores", "mensajes", "avisos", "era_inconsistente"}], "sin_cambios", "no_encontrados", "errores": [{"nombre", "error"}], "con_errores", "n_compilados_ok", "n_compilados_error", "n_sin_cambios", "n_no_encontrados", "n_errores"}` | lista vacia: `Se requiere la lista de bloques a compilar. Para compilar todo el PLC, usa compilar_plc().` | NUEVO `compilar_bloques` |
+| `exportar_bloques` | exportar.py:84 | `(portal, plc, destino, nombres=None, *, mantener_estructura=False, version_tia="")` | `{"exportado_a", "cantidad", "nombres", "omitidos"}` | `Se requiere el directorio destino.` / lista vacia: `Se requiere la lista de nombres a exportar: la lista esta vacia. Usa None para exportar todos.` | NUEVO `exportar_bloques` (SimaticSD) |
+| `exportar_tablas` | exportar.py:150 | `(portal, plc, destino, nombres=None, *, mantener_estructura)` | mismo shape | igual; `mantener_estructura` OBLIGATORIO (con False la transaccion muere al reimportar) | NUEVO `exportar_tablas` (sin export_format) |
+| `importar_bloques` | importar.py:31 | `(portal, plc, origen, carpeta_destino="")` | `{"importado_de", "carpeta_destino", "num_ficheros", "ficheros": [relativas con "/"]}` | `Se requiere la carpeta de origen.` / no existe / vacio | NUEVO `importar_bloques` (sin target_folder_path si carpeta_destino vacia) |
+| `importar_tablas` | importar.py:90 | `(portal, plc, origen, carpeta_destino="")` | mismo shape | igual | NUEVO `importar_tablas` |
+| `leer_resultado` | compilar.py:57 | `(resultado)` | `{"estado", "errores", "avisos", "resumen", "legible"}` | — | interno: Compilar.MensajesDe |
+
+No se portan `save_project`/`close_project` (proyecto.py:7-8).
+
+## Helpers de _resolver.py
+
+| Helper | Linea | Comportamiento |
+|---|---|---|
+| `proyecto_activo` | _resolver.py:19 | `portal.get_project()`; falsy -> `No hay ningun proyecto abierto en TIA Portal. Abre el proyecto y repite.` |
+| `buscar_plc` | _resolver.py:37 | vacio -> `Se requiere el nombre del PLC.`; no encontrado -> `No se encontro ningun PLC con el nombre '{nombre}' en el proyecto activo.` |
+| `buscar_tabla_tags` | _resolver.py:55 | vacio -> `Se requiere el nombre de la tabla de tags.`; no encontrado -> `Tabla '{nombre}' no encontrada en el PLC.` |
+| `buscar_bloque` | _resolver.py:111 | vacio -> `Se requiere el nombre del bloque.`; no encontrado -> `No se encontro el bloque '{nombre}' en el PLC.` |
+| `nombre_plc`/`nombre_tabla`/`nombre_bloque` | _resolver.py:69-103 | toleran fallos devolviendo None (el escaneo salta el objeto) |
+| `propiedad_de`/`ruta_de` | _resolver.py:148-172 | lectura tolerante: cualquier excepcion -> None / "" |
+
+En el worker estos resolvers viven en `OperacionBase` (PlcRequerido,
+BloquesDelPlc, TablasConRutaDelPlc) con los mismos mensajes donde la
+API lo permite; la API .NET da excepciones en vez de codigos de retorno.
+
+## nucleo/tia
+
+| Comportamiento | Replica |
+|---|---|
+| `transaccion(job, texto)` (transaccion.py:50) | `tia_ops_worker.transaccion(cliente, texto)`: inicio; cuerpo falla (cualquier BaseException) -> rollback + relanza ORIGINAL con nota; commit falla -> rollback + TransaccionError distinguiendo operacion/commit |
+| Progreso (job.py:304) | eventos `{"evento":"progreso","id","actual","total","texto"}` en C# (OperacionBase.EmitirProgreso) y fake; Cliente los entrega al callback y sigue esperando la respuesta final |
+| Cancelacion (job.py:143, servicio.py:416) | op `cancelar` + bandera en ContextoTia; los lotes la consultan ENTRE elementos; con transaccion abierta el cliente hace rollback. Compilar NO es cancelable |
+| Ocupado (servicio.py:407) | Cliente: segunda peticion en curso -> error tipado `ocupado`: `Hay un trabajo en curso: Espera a que termine.` |
+| TIA cerrado (servicio.py:60) | `AVISO_TIA_CERRADO = "TIA Portal se ha cerrado o no responde"`; timeout -> relanzar + reconectar solo recordando el pid; el literal de Openness va al LOG |
+| `TRADUCCIONES_SDK` (servicio.py:87) | 2 entradas literales en `tia_ops_worker.funciones`; `mensaje_operador` busca marca contenida |
+| Errores (errores.py) | jerarquia `TIAError`/`OcupadoError`/`SinPortalError`/`SinProyectoError`/`CanceladoError`/`TransaccionError`/`FueraDelHiloError` en `tia_ops_worker.errores` |
+| `texto_error` (errores.py:51) | `f"{type(exc).__name__}: {exc}"` + notas |
+
+## Diferencias reales encontradas al implementar
+
+1. **Envoltura**: la app devuelve listas/dicts planos; el worker envuelve
+   (`{"plcs": [...]}` + `duracion_ms`). `tia_ops_worker` desenvuelve.
+   `listar_plcs` del worker no daba `designacion`: se añadió lectura
+   tolerante de `ShortDesignation` (LecturaOperaciones).
+2. **Escritura**: la app usa `set_property`/`get_property` del wrapper
+   Python (codigo de retorno); el worker usa
+   `IEngineeringObject.SetAttribute`/`GetAttribute` (excepciones). La
+   verificacion anti-fallo-silencioso es la misma (releer y comparar),
+   tipada como `fallo_silencioso`.
+3. **Transaccion**: la app usa `start_transaction`/`end_transaction` del
+   proyecto; el worker usa `ExclusiveAccess` + `Transaction` +
+   `CommitOnDispose`. Semantica equivalente, API distinta.
+4. **Validacion**: la app normaliza `"123"` -> 123 en `validar_numero`;
+   el worker exige entero JSON en `cambiar_propiedad` (la normalizacion
+   vive en la capa Python).
+5. **Nombre**: app `escanear_tipos_de_usuario` vs worker
+   `escanear_tipos_usuario`: se añadió alias de operacion.
+6. **Compilar/exportar/importar/constantes**: la API Openness no esta en
+   los stubs de `worker/ref/` (verificado por busqueda de cadenas en los
+   DLL): el C# invoca por reflexion y devuelve `api_no_verificada` si
+   falta. Sin TIA real no se puede verificar: `docs/NO_VERIFICADO.md`.
+   El fake reproduce el contrato completo y es lo que cubren los tests.
+7. **Ocupado**: la app encola jobs en un hilo; el worker es sincrono, asi
+   que el `ocupado` lo aplica el cliente (segunda peticion concurrente).
+   El test de concurrencia previo se ajusto a esta semantica.
+8. `cambiar_propiedad` del worker devuelve ademas `plc` y
+   `valor_anterior`; `tia_ops_worker` los descarta y devuelve la forma
+   de la app.

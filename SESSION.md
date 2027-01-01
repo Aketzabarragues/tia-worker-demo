@@ -20,6 +20,19 @@ usuario (solo puede instalar Python): `worker/tools/` + scripts
 
 ## 2) Cambios realizados
 
+- Fase 2 (2027-01-01): replica de `zc-automation-suite` `tia_ops` +
+  `nucleo/tia`. 14 operaciones nuevas (42 total) en ficheros por área
+  C# (`Bloques.cs`, `Constantes.cs`, `Compilar.cs`,
+  `ExportarImportar.cs`, `Proyecto.cs`); cliente con eventos de
+  progreso, `ocupado` y reconexión; capa `tia_ops_worker/` espejo con
+  `transaccion()` y `TRADUCCIONES_SDK`; fake con las 14 operaciones;
+  TUI con 15 trabajos reales; `docs/PARIDAD.md` + `PROTOCOLO.md`
+  C29–C42. Compilar/exportar/importar/constantes por reflexión
+  (API no presente en los stubs): NO verificado contra TIA real.
+  `pytest` y `ruff check .` verdes en Linux.
+
+## 3) Cambios previos
+
 - Commits `1ebc06c`..`42cec2d`: estructura inicial, protocolo/cliente/worker
   falso Python, worker C#, docs, scripts y TUI (ver git log).
 - Ronda de fixes de la primera auditoría (`12af33c`..`802199f`, 2026-12-24):
@@ -115,7 +128,7 @@ usuario (solo puede instalar Python): `worker/tools/` + scripts
     GenerateAssemblyInfo). pytest 73 verdes, ruff limpio. Los scripts NO se
     ejecutaron en Windows (sin pwsh aquí: ni sintaxis validada).
 
-## 3) Decisiones técnicas
+## 4) Decisiones técnicas
 
 - Fuentes de API: `/root/proyectos/_informes/01_patrones_openness.md` y los
   stubs de referencia `/root/proyectos/_referencias/tia-portal-mcp/
@@ -160,7 +173,7 @@ usuario (solo puede instalar Python): `worker/tools/` + scripts
   `artefactos/linux-64/` (versionadas; mismas DLLs que el csproj copia al
   output). Licencias citadas en NOTICE.md.
 
-## 4) Pendientes / siguiente paso inmediato
+## 5) Pendientes / siguiente paso inmediato
 
 - En Windows con TIA V21: PRUEBAS_WINDOWS.md punto 0
   (`.\scripts\preparar_windows.ps1` — primera ejecución REAL de los scripts
