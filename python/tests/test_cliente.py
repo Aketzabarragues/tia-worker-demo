@@ -101,9 +101,9 @@ def test_lecturas_concurrentes_serializadas():
         def lanzar(i: int) -> None:
             op = p.PING if i % 2 == 0 else p.PORTALES
             respuesta = c.enviar(op)
-            if not respuesta.ok:
+            if not respuesta.ok and respuesta.error.tipo != p.OCUPADO:
                 errores.append(f"{op}: {respuesta.error}")
-            elif op == p.PING:
+            elif op == p.PING and respuesta.ok:
                 pids.append(respuesta.data["pid"])
 
         hilos = [threading.Thread(target=lanzar, args=(i,)) for i in range(8)]
@@ -112,8 +112,10 @@ def test_lecturas_concurrentes_serializadas():
         for h in hilos:
             h.join(timeout=30)
             assert not h.is_alive()
+        # Fase 2: una segunda peticion en curso recibe 'ocupado' (no espera);
+        # las que pasan tienen respuestas cruzadas imposibles (id unico).
         assert errores == []
-        assert len(pids) == 4
+        assert pids, "ninguna peticion concurrente tuvo exito"
         assert len(set(pids)) == 1  # todas las respuestas del mismo worker
 
 

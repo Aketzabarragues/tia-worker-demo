@@ -80,13 +80,46 @@ CASOS_DE_CONTRATO: list[tuple] = [
     ("C27", p.ESCANEAR_TIPOS_USUARIO, {"plc": "PLC_1"}, "conectado",
      ("ok", {"tipos", "duracion_ms"})),
     ("C28", p.LISTAR_DISPOSITIVOS, {}, "conectado", ("ok", {"dispositivos"})),
+    ("C29", p.LEER_BLOQUES, {"plc": "PLC_1", "nombres": ["FB1", "FALTA"]},
+     "conectado", ("ok", {"bloques"})),
+    ("C30", p.APLICAR_CAMBIOS, {"plc": "PLC_1", "bloque": "FB1",
+                                "cambios": {"Number": 3}},
+     "transaccion", ("ok", {"bloque", "cambios"})),
+    ("C31", p.COMPILAR_PLC, {"plc": "PLC_1"}, "conectado",
+     ("ok", {"tiene_errores", "errores", "avisos", "resumen"})),
+    ("C32", p.COMPILAR_BLOQUES, {"plc": "PLC_1", "nombres": ["FB1", "FALTA"]},
+     "conectado", ("ok", {"compilados", "sin_cambios", "no_encontrados", "errores",
+                          "con_errores", "n_compilados_ok", "n_compilados_error",
+                          "n_sin_cambios", "n_no_encontrados", "n_errores"})),
+    ("C33", p.LEER_CONSTANTES, {"plc": "PLC_1", "tabla": "Variables"},
+     "conectado", ("ok", {"constantes"})),
+    ("C34", p.CAMBIAR_VALOR, {"plc": "PLC_1", "tabla": "Variables",
+                              "nombre": "POTENCIA", "valor": "42"},
+     "transaccion", ("ok", {"nombre", "valor"})),
+    ("C35", p.RENOMBRAR_CONSTANTE, {"plc": "PLC_1", "tabla": "Variables",
+                                    "nombre": "TIEMPO", "nuevo_nombre": "TIEMPO2"},
+     "transaccion", ("ok", {"nombre", "nuevo_nombre"})),
+    ("C36", p.EXPORTAR_BLOQUES, {"plc": "PLC_1", "destino": None,
+                                 "nombres": ["FB1"], "mantener_estructura": False},
+     "conectado", ("ok", {"exportado_a", "cantidad", "nombres", "omitidos"})),
+    ("C37", p.EXPORTAR_TABLAS, {"plc": "PLC_1", "destino": None,
+                                "mantener_estructura": True},
+     "conectado", ("ok", {"exportado_a", "cantidad", "nombres", "omitidos"})),
+    ("C38", p.IMPORTAR_BLOQUES, {"plc": "PLC_1", "origen": None},
+     "conectado", ("ok", {"importado_de", "carpeta_destino", "num_ficheros", "ficheros"})),
+    ("C39", p.IMPORTAR_TABLAS, {"plc": "PLC_1", "origen": None},
+     "conectado", ("ok", {"importado_de", "carpeta_destino", "num_ficheros", "ficheros"})),
+    ("C40", p.ABRIR_PROYECTO, {"ruta": None}, "conectado", ("ok", {"abierto", "ruta"})),
+    ("C41", p.CANCELAR, {}, None, ("ok", {"cancelado"})),
+    ("C42", p.ESCANEAR_TIPOS_DE_USUARIO, {"plc": "PLC_1"}, "conectado",
+     ("ok", {"tipos", "duracion_ms"})),
 ]
 
 
 def test_el_contrato_cubre_todas_las_ops():
     ops_del_contrato = {caso[1] for caso in CASOS_DE_CONTRATO}
     assert ops_del_contrato == set(p.TODAS_LAS_OPS)
-    assert len(CASOS_DE_CONTRATO) == 28
+    assert len(CASOS_DE_CONTRATO) == 42
 
 
 @pytest.mark.parametrize("numero,op,args,pre,esperado", CASOS_DE_CONTRATO,
@@ -95,6 +128,20 @@ def test_caso_de_contrato(numero, op, args, pre, esperado, tmp_path):
     if "carpeta" in args and args["carpeta"] is None:
         args = dict(args)
         args["carpeta"] = str(tmp_path)
+    if "destino" in args and args["destino"] is None:
+        args = dict(args)
+        args["destino"] = str(tmp_path / "export")
+    if "origen" in args and args["origen"] is None:
+        args = dict(args)
+        origen = tmp_path / "importar"
+        origen.mkdir(exist_ok=True)
+        (origen / "FB1.s7dcl").write_text("x", encoding="utf-8")
+        args["origen"] = str(origen)
+    if "ruta" in args and args["ruta"] is None:
+        args = dict(args)
+        fichero = tmp_path / "Prueba.ap21"
+        fichero.write_text("", encoding="utf-8")
+        args["ruta"] = str(fichero)
     with Cliente(
         [sys.executable, "-m", "demo_app.fake_worker", "--permitir-escritura", "--permitir-crear"],
         cwd=str(PYTHON_DIR),

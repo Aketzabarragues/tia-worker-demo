@@ -67,8 +67,8 @@ _TIPOS_INICIALES: dict[str, list[dict[str, Any]]] = {
 # que el worker C# (nombre, grupo del padre directo y ruta de grupos; sin
 # grupo → None y lista vacía).
 _PLCS_INICIALES: list[dict[str, Any]] = [
-    {"nombre": "PLC_1", "grupo": None, "ruta": []},
-    {"nombre": "PLC_2", "grupo": "GrupoPrueba", "ruta": ["GrupoPrueba"]},
+    {"nombre": "PLC_1", "designacion": "CPU 1511", "grupo": None, "ruta": []},
+    {"nombre": "PLC_2", "designacion": "", "grupo": "GrupoPrueba", "ruta": ["GrupoPrueba"]},
 ]
 
 # Dispositivos simulados (Project.Devices del worker real): nombre por la
@@ -286,6 +286,19 @@ class FakeWorker:
         ]
         self.workspaces = copy.deepcopy(_WORKSPACES_INICIALES)
         self.copias_proyecto = copy.deepcopy(_COPIAS_PROYECTO)
+        # Fase 2: constantes de usuario por PLC y tabla (constantes.py).
+        self.constantes: dict[str, dict[str, list[dict[str, Any]]]] = {
+            "PLC_1": {
+                "Variables": [
+                    {"nombre": "POTENCIA", "valor": "10"},
+                    {"nombre": "TIEMPO", "valor": "30"},
+                ],
+                "Entradas": [{"nombre": "ENTRADA_1", "valor": "True"}],
+            },
+            "PLC_2": {"Variables": [{"nombre": "POTENCIA", "valor": "5"}]},
+        }
+        self.cancelado = False
+        self._id_actual: int | None = None
         # Simulacion de insertar_copia_maestra fuera de bloques: dispositivos
         # y demas destinos no son bloques del PLC.
         self.dispositivos: list[str] = []
@@ -1059,6 +1072,281 @@ class FakeWorker:
             resultado["plc"] = plc
         return resultado
 
+    # --- Fase 2: operaciones nuevas (mismo contrato que el worker real) ---
+
+    def _emitir_progreso(self, actual: int, total: int, texto: str) -> None:
+        sys.stdout.write(json.dumps(
+            {"evento": "progreso", "id": self._id_actual,
+             "actual": actual, "total": total, "texto": texto},
+            ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+
+    def _comprobar_cancelacion(self) -> None:
+        if self.cancelado:
+            self.cancelado = False
+            raise ErrorFake(p.CANCELADO, "El trabajo fue cancelado.")
+
+    def op_cancelar(self, _args: dict[str, Any]) -> dict[str, Any]:
+        self.cancelado = True
+        return {"cancelado": True}
+
+    def op_leer_bloques(self, args: dict[str, Any]) -> dict[str, Any]:
+        # zc bloques.py:133 leer_bloques: orden pedido, inexistentes saltados.
+        plc = args["plc"]
+        nombres = args["nombres"]
+        if not isinstance(nombres, list):
+            raise ErrorFake(p.PARAMETROS_INVALIDOS, "'nombres' debe ser una lista")
+        bloques = self._plc(plc)
+        por_nombre = {b["nombre"]: b for b in bloques}
+        resultado = []
+        for actual, nombre in enumerate(nombres, 1):
+            self._comprobar_cancelacion()
+            if nombre in por_nombre:
+                resultado.append(self._dto_escanear(por_nombre[nombre]))
+            self._emitir_progreso(actual, len(nombres), f"leer_bloques: {nombre}")
+        return {"bloques": resultado}
+
+    def op_aplicar_cambios(self, args: dict[str, Any]) -> dict[str, Any]:
+        # zc bloques.py:317 aplicar_cambios, ORDEN_CAMBIO=("Number","Name").
+        self._exigir_escritura()
+        self._exigir_conectado()
+        if self.transaccion is None:
+            raise ErrorFake(p.TRANSACCION_NO_ACTIVA, "no hay transacción activa")
+        plc, bloque, cambios = args["plc"], args["bloque"], args["cambios"]
+        if not isinstance(cambios, dict):
+            raise ErrorFake(p.PARAMETROS_INVALIDOS, "'cambios' debe ser un objeto")
+        desconocidas = sorted(k for k in cambios if k not in ("Name", "Number"))
+        if desconocidas:
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                f"Propiedades de bloque no editables: {desconocidas}. "
+                "Editables: ['Name', 'Number'].")
+        aplicados = []
+        nombre_actual = bloque
+        for propiedad in ("Number", "Name"):
+            if propiedad not in cambios:
+                continue
+            self._comprobar_cancelacion()
+            valor = cambios[propiedad]
+            if propiedad == "Name":
+                if not isinstance(valor, str) or not valor.strip():
+                    raise ErrorFake(p.PARAMETROS_INVALIDOS,
+                                    "'valor' de Name debe ser una cadena no vacía")
+                valor = valor.strip()
+            else:
+                if not isinstance(valor, int) or isinstance(valor, bool) or valor < 0:
+                    raise ErrorFake(p.PARAMETROS_INVALIDOS,
+                                    "'valor' de Number debe ser un entero no negativo "
+                                    "(0, 1, 2, ...)")
+            objetivo = self._bloque(plc, nombre_actual)
+            clave = _ATRIBUTOS_A_CLAVES[propiedad]
+            anterior = objetivo.get(clave)
+            if not self.simular_fallo_silencioso:
+                objetivo[clave] = valor
+            if objetivo.get(clave) != valor:
+                raise ErrorFake(
+                    p.FALLO_SILENCIOSO,
+                    f"la propiedad {propiedad!r} de {plc!r}/{nombre_actual!r} no cambió "
+                    f"(valor anterior {anterior!r}, releído {objetivo.get(clave)!r})")
+            aplicados.append({"propiedad": propiedad, "valor": valor})
+            if propiedad == "Name":
+                nombre_actual = valor
+            self._emitir_progreso(len(aplicados), 2, f"aplicar_cambios: {propiedad}")
+        return {"bloque": bloque, "cambios": aplicados}
+
+    def op_compilar_plc(self, args: dict[str, Any]) -> dict[str, Any]:
+        # zc compilar.py:111 compilar_plc: fuera de transacción.
+        self._plc(args["plc"])
+        self._emitir_progreso(1, 1, "compilar_plc")
+        return {"tiene_errores": False, "errores": [], "avisos": [],
+                "resumen": "Compiling finished"}
+
+    def op_compilar_bloques(self, args: dict[str, Any]) -> dict[str, Any]:
+        # zc compilar.py:156 compilar_bloques.
+        plc, nombres = args["plc"], args["nombres"]
+        if not isinstance(nombres, list) or not nombres:
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                "Se requiere la lista de bloques a compilar. Para compilar todo "
+                "el PLC, usa compilar_plc().")
+        bloques = self._plc(plc)
+        conocidos = {b["nombre"] for b in bloques}
+        compilados, sin_cambios, no_encontrados, errores, con_errores = [], [], [], [], []
+        for actual, nombre in enumerate(nombres, 1):
+            if nombre not in conocidos:
+                no_encontrados.append(nombre)
+            else:
+                compilados.append({"nombre": nombre, "tiene_errores": False,
+                                   "mensajes": [], "avisos": [],
+                                   "era_inconsistente": True})
+            self._emitir_progreso(actual, len(nombres), f"compilar_bloques: {nombre}")
+        return {
+            "compilados": compilados, "sin_cambios": sin_cambios,
+            "no_encontrados": no_encontrados, "errores": errores,
+            "con_errores": con_errores,
+            "n_compilados_ok": len(compilados), "n_compilados_error": 0,
+            "n_sin_cambios": 0, "n_no_encontrados": len(no_encontrados),
+            "n_errores": 0,
+        }
+
+    def _constantes_de(self, plc: str, tabla: str) -> list[dict[str, Any]]:
+        self._plc(plc)
+        tablas = self.constantes.get(plc, {})
+        if tabla not in tablas:
+            raise ErrorFake(p.TABLA_NO_ENCONTRADA,
+                            f"Tabla '{tabla}' no encontrada en el PLC.")
+        return tablas[tabla]
+
+    def op_leer_constantes(self, args: dict[str, Any]) -> dict[str, Any]:
+        # zc constantes.py:32 leer_constantes.
+        return {"constantes": copy.deepcopy(self._constantes_de(args["plc"], args["tabla"]))}
+
+    def _buscar_constante(self, plc: str, tabla: str, nombre: str) -> dict[str, Any]:
+        for constante in self._constantes_de(plc, tabla):
+            if constante["nombre"] == nombre:
+                return constante
+        raise ErrorFake(p.CONSTANTE_NO_ENCONTRADA,
+                        f"Constante '{nombre}' no encontrada en la tabla '{tabla}'.")
+
+    def _exigir_transaccion(self) -> None:
+        self._exigir_escritura()
+        self._exigir_conectado()
+        if self.transaccion is None:
+            raise ErrorFake(p.TRANSACCION_NO_ACTIVA, "no hay transacción activa")
+
+    def op_cambiar_valor(self, args: dict[str, Any]) -> dict[str, Any]:
+        # zc constantes.py:65 cambiar_valor.
+        self._exigir_transaccion()
+        constante = self._buscar_constante(args["plc"], args["tabla"], args["nombre"])
+        anterior = constante["valor"]
+        if not self.simular_fallo_silencioso:
+            constante["valor"] = args["valor"]
+        if constante["valor"] != args["valor"]:
+            raise ErrorFake(
+                p.FALLO_SILENCIOSO,
+                f"la constante {args['nombre']!r} en la tabla {args['tabla']!r} no cambió "
+                f"(valor anterior {anterior!r}, releído {constante['valor']!r})")
+        return {"nombre": args["nombre"], "valor": args["valor"]}
+
+    def op_renombrar_constante(self, args: dict[str, Any]) -> dict[str, Any]:
+        # zc constantes.py:109 renombrar.
+        self._exigir_transaccion()
+        constante = self._buscar_constante(args["plc"], args["tabla"], args["nombre"])
+        anterior = constante["nombre"]
+        if not self.simular_fallo_silencioso:
+            constante["nombre"] = args["nuevo_nombre"]
+        if constante["nombre"] != args["nuevo_nombre"]:
+            raise ErrorFake(
+                p.FALLO_SILENCIOSO,
+                f"la constante {args['nombre']!r} en la tabla {args['tabla']!r} no cambió "
+                f"(valor anterior {anterior!r}, releído {constante['nombre']!r})")
+        return {"nombre": args["nombre"], "nuevo_nombre": args["nuevo_nombre"]}
+
+    def _filtro_nombres(self, args: dict[str, Any]) -> list[str] | None:
+        nombres = args.get("nombres")
+        if nombres is None:
+            return None
+        if not isinstance(nombres, list) or not nombres:
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                "Se requiere la lista de nombres a exportar: la lista esta vacia. "
+                "Usa None para exportar todos.")
+        return list(nombres)
+
+    def op_exportar_bloques(self, args: dict[str, Any]) -> dict[str, Any]:
+        # zc exportar.py:84 exportar_bloques (SimaticSD).
+        plc, destino = args["plc"], args["destino"]
+        bloques = self._plc(plc)
+        if not isinstance(destino, str) or not destino.strip():
+            raise ErrorFake(p.PARAMETROS_INVALIDOS, "Se requiere el directorio destino.")
+        os.makedirs(destino, exist_ok=True)
+        filtro = self._filtro_nombres(args)
+        nombres, omitidos = [], []
+        for actual, bloque in enumerate(bloques, 1):
+            self._comprobar_cancelacion()
+            if filtro is not None and bloque["nombre"] not in filtro:
+                continue
+            with open(os.path.join(destino, bloque["nombre"] + ".s7dcl"),
+                      "w", encoding="utf-8") as fichero:
+                fichero.write(f"<bloque nombre={bloque['nombre']!r} formato='SimaticSD' />\n")
+            nombres.append(bloque["nombre"])
+            self._emitir_progreso(actual, len(bloques), f"exportar_bloques: {bloque['nombre']}")
+        if filtro:
+            omitidos = sorted(n for n in filtro if n not in nombres)
+        return {"exportado_a": destino, "cantidad": len(nombres),
+                "nombres": nombres, "omitidos": omitidos}
+
+    def op_exportar_tablas(self, args: dict[str, Any]) -> dict[str, Any]:
+        # zc exportar.py:150 exportar_tablas: mantener_estructura obligatorio.
+        plc, destino = args["plc"], args["destino"]
+        self._plc(plc)
+        if "mantener_estructura" not in args:
+            raise ErrorFake(p.PARAMETROS_INVALIDOS, "'mantener_estructura' es obligatorio")
+        if not isinstance(destino, str) or not destino.strip():
+            raise ErrorFake(p.PARAMETROS_INVALIDOS, "Se requiere el directorio destino.")
+        os.makedirs(destino, exist_ok=True)
+        filtro = self._filtro_nombres(args)
+        tablas = self.tablas_tags.get(plc, [])
+        nombres, omitidos = [], []
+        for actual, tabla in enumerate(tablas, 1):
+            self._comprobar_cancelacion()
+            if filtro is not None and tabla["nombre"] not in filtro:
+                continue
+            with open(os.path.join(destino, tabla["nombre"] + ".xml"),
+                      "w", encoding="utf-8") as fichero:
+                fichero.write(f"<tabla nombre={tabla['nombre']!r} />\n")
+            nombres.append(tabla["nombre"])
+            self._emitir_progreso(actual, len(tablas), f"exportar_tablas: {tabla['nombre']}")
+        if filtro:
+            omitidos = sorted(n for n in filtro if n not in nombres)
+        return {"exportado_a": destino, "cantidad": len(nombres),
+                "nombres": nombres, "omitidos": omitidos}
+
+    def _preparar_origen(self, origen: str) -> list[str]:
+        if not isinstance(origen, str) or not origen.strip():
+            raise ErrorFake(p.PARAMETROS_INVALIDOS, "Se requiere la carpeta de origen.")
+        if not os.path.isdir(origen):
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                f"El directorio de importacion no existe o no es accesible: '{origen}'.")
+        ficheros = sorted(
+            os.path.relpath(os.path.join(r, f), origen).replace(os.sep, "/")
+            for r, _, fs in os.walk(origen) for f in fs)
+        if not ficheros:
+            raise ErrorFake(p.PARAMETROS_INVALIDOS,
+                            f"El directorio de importacion esta vacio: '{origen}'.")
+        return ficheros
+
+    def _importar(self, args: dict[str, Any]) -> dict[str, Any]:
+        # zc importar.py:31/90. Sin target_folder_path si carpeta_destino
+        # vacia (regla critica V21); aqui el fake solo valida y enumera.
+        self._plc(args["plc"])
+        ficheros = self._preparar_origen(args["origen"])
+        self._emitir_progreso(1, 1, "importar")
+        return {"importado_de": args["origen"],
+                "carpeta_destino": args.get("carpeta_destino", ""),
+                "num_ficheros": len(ficheros), "ficheros": ficheros}
+
+    def op_importar_bloques(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self._importar(args)
+
+    def op_importar_tablas(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self._importar(args)
+
+    def op_abrir_proyecto(self, args: dict[str, Any]) -> dict[str, Any]:
+        # zc proyecto.py:22 abrir_proyecto: fichero en disco ANTES.
+        self._exigir_conectado()
+        ruta = args["ruta"]
+        if not isinstance(ruta, str) or not ruta.strip():
+            raise ErrorFake(p.PARAMETROS_INVALIDOS, "Se requiere la ruta del proyecto.")
+        if not os.path.isfile(ruta):
+            raise ErrorFake(p.PARAMETROS_INVALIDOS,
+                            f"El archivo de proyecto no existe: '{ruta}'.")
+        return {"abierto": True, "ruta": ruta}
+
+    def op_escanear_tipos_de_usuario(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.op_escanear_tipos_usuario(args)
+
     # --- bucle principal ---
 
     def procesar_linea(self, linea: str) -> None:
@@ -1079,6 +1367,7 @@ class FakeWorker:
                 p.respuesta_error(peticion.id, p.OPERACION_DESCONOCIDA, f"op {peticion.op!r}")
             )
             return
+        self._id_actual = peticion.id
         try:
             data = handler(peticion.args)
         except ErrorFake as exc:
