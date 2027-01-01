@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import textwrap
 import threading
 from pathlib import Path
 
@@ -136,6 +137,79 @@ def test_reiniciar_cambia_de_proceso():
         segunda = c.enviar(p.PING)
         assert segunda.ok is True
         assert segunda.data["pid"] != pid_viejo
+
+
+def test_timeout_reconecta_al_pid_recordado():
+    """Tras un timeout el cliente relanza y reconecta al pid de 'conectar':
+    la operación siguiente ya tiene portal, sin que el llamador repita
+    'conectar'."""
+    with cliente_falso() as c:
+        assert c.enviar(p.CONECTAR, {"pid": 4321}).ok is True
+        assert c.pid_conectado == 4321
+        respuesta = c.enviar(p.DORMIR, {"segundos": 5}, timeout=0.5)
+        assert respuesta.ok is False
+        assert respuesta.error is not None
+        assert respuesta.error.tipo == p.TIMEOUT
+        # Sin reconexión automática esto daría no_conectado.
+        siguiente = c.enviar(p.LISTAR_PLCS)
+        assert siguiente.ok is True, siguiente.error
+        assert siguiente.data["plcs"]
+
+
+def test_reconexion_fallida_no_enmascara_el_timeout(tmp_path):
+    """Si la reconexión falla, el error devuelto sigue siendo 'timeout'
+    (con el motivo de la reconexión añadido al mensaje).
+
+    Stub: el primer 'conectar' a 1111 ok, 'dormir' duerme, y el segundo
+    'conectar' (la reconexión) falla con pid_no_encontrado.
+    """
+    stub = tmp_path / "stub_worker.py"
+    # El estado vive en un fichero junto al stub: el cliente mata y
+    # relanza el worker tras el timeout, asi que un contador en memoria
+    # se reiniciaria y la reconexion saldria ok por error.
+    stub.write_text(
+        textwrap.dedent("""
+            import json, sys, time
+            from pathlib import Path
+
+            estado = Path(__file__).with_name("estado_conectar.txt")
+            for linea in sys.stdin:
+                pet = json.loads(linea)
+                if pet["op"] == "conectar":
+                    n = int(estado.read_text()) + 1 if estado.exists() else 1
+                    estado.write_text(str(n))
+                    if n == 1:
+                        print(json.dumps({
+                            "id": pet["id"], "ok": True,
+                            "data": {"pid": pet["args"]["pid"],
+                                     "proyecto": None, "modo": "x"},
+                        }), flush=True)
+                    else:
+                        print(json.dumps({
+                            "id": pet["id"], "ok": False,
+                            "error": {"tipo": "pid_no_encontrado",
+                                      "mensaje": "pid 1111 ya no existe"},
+                        }), flush=True)
+                elif pet["op"] == "dormir":
+                    time.sleep(5)
+                    print(json.dumps({
+                        "id": pet["id"], "ok": True,
+                        "data": {"durmio": pet["args"]["segundos"]},
+                    }), flush=True)
+                else:
+                    print(json.dumps({"id": pet["id"], "ok": True,
+                                      "data": {}}), flush=True)
+            """),
+        encoding="utf-8",
+    )
+    with Cliente([sys.executable, str(stub)], timeout_default=10) as c:
+        assert c.enviar(p.CONECTAR, {"pid": 1111}).ok is True
+        respuesta = c.enviar(p.DORMIR, {"segundos": 5}, timeout=0.5)
+        assert respuesta.ok is False
+        assert respuesta.error is not None
+        assert respuesta.error.tipo == p.TIMEOUT
+        assert "reconexión" in respuesta.error.mensaje
+        assert "pid_no_encontrado" in respuesta.error.mensaje
 
 
 def test_enviar_relanza_si_el_worker_nunca_arrancó():

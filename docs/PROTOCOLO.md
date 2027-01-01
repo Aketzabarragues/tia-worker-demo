@@ -26,6 +26,7 @@ Respuesta error:
 
 Reglas:
 
+- La entrada tolera un BOM UTF-8 inicial (U+FEFF) en cada línea: se quitan los U+FEFF iniciales antes de descodificar el JSON; una línea que tras quitarlo queda en blanco se ignora sin respuesta.
 - `id`: entero positivo asignado por el cliente; la respuesta lo ecoa.
 - `args`: objeto JSON; los argumentos requeridos por operación se listan abajo.
 - Una respuesta por petición, en el mismo orden. El cliente aplica un tiempo
@@ -61,7 +62,7 @@ Reglas:
 | `worker_muerto` | cliente | el worker murió (EOF inesperado o pipe roto) |
 | `respuesta_invalida` | cliente | línea de respuesta no parseable o id desincronizado |
 
-## Operaciones (15) — un ejemplo cada una
+## Operaciones (28) — un ejemplo cada una
 
 Las escrituras solo funcionan con `--permitir-escritura` (y `--permitir-crear`
 para `crear_proyecto`). El worker falso acepta los mismos mensajes.
@@ -214,7 +215,136 @@ Comment, Author, Version) con sus modos de acceso. Los nombres de atributo
 REALES se verán en Windows (NO_VERIFICADO.md); el ejemplo muestra la forma
 esperada.
 
-## Casos de contrato (C1..C15)
+### 16. `escanear_bloques` — args: `plc` (cadena) (requiere conexión)
+
+Petición: `{"id": 16, "op": "escanear_bloques", "args": {"plc": "PLC_1"}}`
+Respuesta: `{"id": 16, "ok": true, "data": {"bloques": [{"nombre": "OB1", "numero": 1, "tipo": "OB", "ruta": "", "extended": {"title": "OB1", "author": "Demo", "version": "1.0", "programming_language": "KOP", "memory_layout": "Standard"}}], "duracion_ms": 12.5}}`
+Replica la semántica de `zc-automation-suite` (`backend/zc_suite/tia_ops/bloques.py:92`, DTO `:384-390`): cada bloque lleva `nombre`, `numero` (`null` para UDT), `tipo` (`DB`/`FB`/`OB`/`FC`/`UDT`/`OTHER`), `ruta` (jerarquía de grupos con `/`, vacía en la raíz del PLC) y `extended` con `title`, `author`, `version`, `programming_language` y `memory_layout` (lo que TIA no expone queda a `null`; el literal `"no value"` se normaliza a `null`). `numero` se lee de la propiedad CLR `PlcBlock.Number` (verificada 173/173 idéntica a `GetAttribute("Number")` contra TIA V21 real; un `0` leído es válido y no cae al prefijo del nombre, que solo se usa si la propiedad lanza). `extended` se lee con `GetAttributeInfos()` cacheada por tipo concreto (una por tipo runtime, no por bloque: en el PLC de prueba hay 5 tipos — FC, OB, GlobalDB, InstanceDB, FB — y la sonda contra TIA V21 real dio valores idénticos 865/865 con y sin cache) y solo se llama a `GetAttribute` para los nombres declarados (`HeaderName`→`title`, `HeaderAuthor`→`author`, `HeaderVersion`→`version`, `MemoryLayout`→`memory_layout`): las no declaradas quedan a `null` sin excepción, y las cinco claves siempre están presentes. `duracion_ms` es el tiempo total del escaneo medido con `Stopwatch` en el worker (clave fijada aquí: no `tiempo_ms`). Errores: `no_conectado`, `plc_no_encontrado`, `parametros_invalidos`, `resolvedor_no_disponible`. Diferencia documentada de la suite: en Openness V21 `PlcBlock` no declara `ISMultiInstanceCapable` ni `SecondaryType` (verificado en la API real por reflexión; `SecondaryType` solo existe en el tipo concreto `OB`), así que el tipo se deduce primero del tipo runtime (`FB`/`FC`/`OB`/`DataBlock`), con `GetAttributeInfos` como reserva, y luego por lenguaje/nombre, como en la suite.
+
+### 17. `vci_listar_workspaces` — sin args (requiere conexión)
+
+Petición: `{"id": 17, "op": "vci_listar_workspaces", "args": {}}`
+Respuesta: `{"id": 17, "ok": true, "data": {"workspaces": [{"nombre": "Workspace_1", "root": "Z:\\Compartida VM\\", "idioma": "en-US", "ruta_biblioteca_global": null, "objetos_mapeados": 1}]}}`
+El servicio VCI se obtiene del PROYECTO (no del portal: `portal.GetService<VersionControlInterface>()` devuelve NULL, verificado por sonda contra V21 real) vía `IEngineeringServiceProvider.GetService<VersionControlInterface>()`; se recorre `WorkspaceGroup.Workspaces` + los grupos de usuario. Errores: `no_conectado`, `proyecto_no_disponible`, `api_no_verificada` (sin servicio VCI). `root` es `Workspace.RootPath` (DirectoryInfo), `idioma` es `WorkspaceLanguage` (CultureInfo), `ruta_biblioteca_global` es `GlobalLibraryPath` (FileInfo, puede ser `null`) y `objetos_mapeados` es `MappedObjects.Count`.
+
+### 18. `vci_formatos` — args: `plc`, `bloque` (requiere conexión)
+
+Petición: `{"id": 18, "op": "vci_formatos", "args": {"plc": "PLC_1", "bloque": "FB1"}}`
+Respuesta: `{"id": 18, "ok": true, "data": {"plc": "PLC_1", "bloque": "FB1", "formatos": ["SimaticML", "SimaticSD"]}}`
+Usa `Workspace.GetSupportedFileFormats(IEngineeringObject)` sobre el primer workspace del proyecto (la firma exige una instancia de `Workspace`). Errores: `no_conectado`, `plc_no_encontrado`, `bloque_no_encontrado`, `api_no_verificada` (sin workspaces).
+
+### 19. `listar_copias_maestras` — args: `biblioteca` (requiere conexión)
+
+Petición: `{"id": 19, "op": "listar_copias_maestras", "args": {"biblioteca": "proyecto"}}`
+Respuesta: `{"id": 19, "ok": true, "data": {"biblioteca": "proyecto", "copias_maestras": [{"nombre": "SCADA_PROF", "autor": "Demo", "carpeta": "SCADA", "tipo": "Siemens.Engineering.HW.DeviceImpl", "contenido": [{"nombre": "SCADA_PROF", "tipo": "Siemens.Engineering.HW.DeviceImpl"}]}]}}`
+`biblioteca` es `"proyecto"` (biblioteca del proyecto abierto: `Project.ProjectLibrary.MasterCopyFolder`) o `"global:<ruta>"` con `.al21` (extraída: `GlobalLibraries.Open(FileInfo, OpenMode.ReadOnly)`, `Base.xml:80107`) o `.zal21` (comprimida/archivada: `GlobalLibraryComposition.Retrieve(FileInfo, DirectoryInfo, OpenMode)`, `Base.xml:80122`, que extrae a una carpeta temporal `%TEMP%\tia-worker-demo\bibliotecas\<guid>` y la borra al cerrar); en ambos casos la global se cierra al terminar, salvo que TIA ya la tenga abierta: antes de `Open(FileInfo)` se consulta `GetGlobalLibraryInfos()` (`Base.xml:80094`) y, si hay una entrada con `IsOpen` (`Base.xml:80279`) y `Path` (`Base.xml:80303`, `FileInfo.FullName` normalizada, insensible a mayúsculas) igual a la pedida, se usa `Open(GlobalLibraryInfo)` (`Base.xml:80100`) → `GlobalLibrary` solo para lectura (`MasterCopyFolder`/`Name`/`Path`) y **no se cierra** (no tiene `Close()`; cerrarla sería cerrar una biblioteca que TIA tenía abierta). Solo se cierra lo que el worker abre (`.al21` no abierta y `Retrieve`/`.zal21`). El prefijo `global:` selecciona "global"; la extensión decide si es archivo comprimido. Recorre `MasterCopyFolder.MasterCopies` + `.Folders` recursivo; `carpeta` es la ruta de subcarpetas con `/` (vacía en la raíz). Cada copia lleva `tipo` y `contenido` de `MasterCopy.ContentDescriptions` (`MasterCopyContentDescription`: `ContentName` (`string`) y `ContentType` (`System.Type`, `Base.xml:81506, 81882, 81888`): `contenido` es la lista de `{nombre: ContentName, tipo: ContentType.FullName}` y `tipo` el de la primera descripción). Verificado contra TIA V21 real: `SCADA_PROF` tiene `ContentDescriptions.Count = 1` con `ContentType = Siemens.Engineering.HW.DeviceImpl` — es un **dispositivo**, no un bloque. Errores: `no_conectado`, `proyecto_no_disponible`, `parametros_invalidos` (biblioteca desconocida o fichero inexistente), `error_interno` (fallo al abrir la global, con el literal de TIA).
+
+### 20. `abrir_biblioteca` — args: `ruta` (requiere conexión)
+
+Petición: `{"id": 20, "op": "abrir_biblioteca", "args": {"ruta": "C:\\Librerias\\Global.al21"}}`
+Respuesta: `{"id": 20, "ok": true, "data": {"nombre": "Global", "ruta": "C:\\Librerias\\Global.al21", "copias_maestras": 1}}`
+Abre una global en solo lectura y la cierra al terminar (`UserGlobalLibrary.Close()`, `Base.xml:81193`) solo si el worker la ha abierto: `.al21` extraída con `GlobalLibraries.Open(FileInfo, OpenMode.ReadOnly)` (`Base.xml:80107`); `.zal21` comprimida/archivada (`LibraryArchivationMode.Compressed`, `Base.xml:80443`; ver `UserGlobalLibrary.Archive`, `Base.xml:81178`) con `GlobalLibraryComposition.Retrieve(FileInfo, DirectoryInfo, OpenMode)` (`Base.xml:80122`), que extrae la biblioteca a una carpeta temporal `%TEMP%\tia-worker-demo\bibliotecas\<guid>` (única por operación) y se borra al cerrar. Si TIA ya tiene la `.al21` abierta, `Open(FileInfo)` fallaría con `Cannot change the open mode of an already open global library.`: se detecta con `GetGlobalLibraryInfos()` (`Base.xml:80094`) + `IsOpen`/`Path` (`Base.xml:80279`/`80303`) y se usa `Open(GlobalLibraryInfo)` (`Base.xml:80100`) → `GlobalLibrary` solo para lectura (`Name`, `MasterCopyFolder`), **sin reabrir ni cerrar**. `ruta` es la del ARCHIVO recibido (`.al21` o `.zal21`), no la carpeta extraída. Solo lectura: no muta nada. Errores: `no_conectado`, `parametros_invalidos` (ruta vacía, fichero inexistente u otra extensión), `error_interno` (fallo al abrir/recuperar, con el literal de TIA).
+
+### 21. `vci_asignar` — args: `plc`, `bloque`, `workspace`, `nombre_fichero`, `formato`; opcionales `tipo_objeto`, `carpeta_relativa`, `modo` (requiere escritura)
+
+Petición: `{"id": 21, "op": "vci_asignar", "args": {"plc": "PLC_1", "bloque": "FB1", "workspace": "Workspace_1", "nombre_fichero": "FB1", "formato": "SimaticML"}}`
+Respuesta: `{"id": 21, "ok": true, "data": {"plc": "PLC_1", "bloque": "FB1", "tipo_objeto": "bloque", "workspace": "Workspace_1", "archivo": "FB1", "carpeta_relativa": "Bloques de programa", "api": "export", "estado": "Equal"}}`
+`tipo_objeto` es `"bloque"` (por defecto), `"tabla"` o `"udt"`; `bloque` es el nombre del objeto según ese tipo. El `DirectoryInfo` pasado a la API es **siempre el `RootPath` exacto del workspace** (verificado contra TIA V21 real el 2027-01-01: `RootPath` sin barra final, `RootPath` + subcarpeta, barras delanteras, el `DirectoryPath` del propio mapeo y la ruta sin separador dan `Relative Directory Path is Invalid`; un `DirectoryInfo` relativo da `The argument 'relativeWorkspaceDirectoryPath' cannot be a relative path.`). `carpeta_relativa` de la petición se valida (relativa, sin `..`) pero **no se pasa a la API ni influye**: la subcarpeta la decide el propio workspace según el tipo de objeto (bloque → `Bloques de programa`, tabla → `Variables PLC\<grupo>`, UDT → `Tipos de datos PLC\<grupo>`; un export nuevo puede quedar en la raíz, `""`). La `carpeta_relativa` de la respuesta es **informativa**: la subcarpeta real leída del mapeo, nunca la pedida. La API se elige por el estado previo del objeto **en ese workspace** (verificado contra `Workspace.MappedObjects`):
+
+| Estado previo | `api` devuelta | Qué hace el worker |
+|---|---|---|
+| no mapeado | `export` | `ExportObject` con el `RootPath` exacto (crea ficheros + mapeo) |
+| mapeado `Equal` | `connect` | devuelve el mapeo **sin llamar a `ConnectObject`** (ya está conectado; con el `RootPath` exacto daría `Missing Mandatory files.` si los ficheros están en una subcarpeta) |
+| mapeado `Unequal` | `synchronize` | `Synchronize` con el `modo` pedido o `workspace_a_proyecto` por defecto; el estado pasa a `Equal` |
+| mapeado `WorkspaceFileMissing` | `export` | `ExportObject` de nuevo con el `RootPath` exacto |
+
+Si está mapeado en **otro** workspace, `parametros_invalidos` con `Files are already mapped.`. La respuesta devuelve la `api` elegida (`export`/`connect`/`synchronize`) y el `estado` final (`MappedObject.Status.CompareState`: `Equal`/`Unequal`/`WorkspaceFileMissing`/`Unknown`). `RootPath` null/vacío o inexistente en disco (p. ej. UNC no montado) da `parametros_invalidos`; el formato se valida antes contra `GetSupportedFileFormats`.
+
+Traducción de errores literales de TIA (se recorre la cadena de `InnerException`):
+
+| Literal de TIA | Tipo del protocolo |
+|---|---|
+| `Missing Mandatory files.` en `export` | `parametros_invalidos` — workspace mal preparado: faltan los ficheros obligatorios (`.vci/workspace.vci.config` + ficheros exportados) |
+| `Missing Mandatory files.` en `connect` | `parametros_invalidos` — el objeto no estaba mapeado: sus ficheros no existen todavía; hay que exportar, no conectar |
+| `Relative Directory Path is Invalid` / `cannot be a relative path` | `parametros_invalidos` |
+| `Files are already mapped.` | `parametros_invalidos` — el objeto ya está asignado |
+| `Export cannot be called on a object that has a compare status of equal.` | `parametros_invalidos` |
+| cualquier otro | `error_interno` con el mensaje literal |
+
+Errores: `escritura_no_permitida`, `no_conectado`, `plc_no_encontrado`, `bloque_no_encontrado`, `parametros_invalidos` (workspace inexistente, `RootPath` vacío o inaccesible, formato no soportado, `tipo_objeto` desconocido, `carpeta_relativa` absoluta o con `..`, cadenas vacías o los literales anteriores).
+
+### 22. `vci_sincronizar` — args: `plc`, `bloque`, `modo`; opcional `tipo_objeto` (requiere escritura)
+
+Petición: `{"id": 22, "op": "vci_sincronizar", "args": {"plc": "PLC_1", "bloque": "FB1", "modo": "proyecto_a_workspace"}}`
+Respuesta: `{"id": 22, "ok": true, "data": {"plc": "PLC_1", "bloque": "FB1", "tipo_objeto": "bloque", "modo": "proyecto_a_workspace", "estado": "Equal"}}`
+`modo` es `"proyecto_a_workspace"` (`SynchronizationMode.ProjectToWorkspace`) o `"workspace_a_proyecto"` (`WorkspaceToProject`). Acepta bloques, tablas de tags y UDT (`tipo_objeto`, por defecto `"bloque"`). Busca el `MappedObject` en todos los workspaces por nombre + tipo + **nombre** del `PlcSoftware` padre (la cadena `Parent` sí llega al `PlcSoftware`, pero ni `EngineeringObject == objetivo` ni `PlcSoftwareDe(candidato) == software` valen por referencia: TIA devuelve proxies distintos para el mismo objeto; un homónimo en otro PLC no se confunde con el del PLC pedido) y llama `MappedObject.Synchronize(modo)`; devuelve el estado tras sincronizar (`GetStatus().CompareState`). Si ya está en `Equal`, no llama a `Synchronize` (TIA lo rechaza) y devuelve `Equal`. Si no hay mapeo, el mensaje sugiere ejecutar antes `vci_asignar`. Errores: `escritura_no_permitida`, `no_conectado`, `plc_no_encontrado`, `bloque_no_encontrado` (objeto no asignado a ningún workspace), `parametros_invalidos`.
+
+### 23. `vci_desasignar` — args: `plc`, `bloque`; opcional `tipo_objeto` (requiere escritura)
+
+Petición: `{"id": 23, "op": "vci_desasignar", "args": {"plc": "PLC_1", "bloque": "FB1"}}`
+Respuesta: `{"id": 23, "ok": true, "data": {"plc": "PLC_1", "bloque": "FB1", "tipo_objeto": "bloque", "workspace": "Workspace_1", "desasignado": true}}`
+Acepta bloques, tablas de tags y UDT (`tipo_objeto`, por defecto `"bloque"`). Busca el `MappedObject` en todos los workspaces (misma búsqueda que `vci_sincronizar`) y llama `MappedObject.Delete()`. Si no hay mapeo, el mensaje sugiere ejecutar antes `vci_asignar`. Errores: `escritura_no_permitida`, `no_conectado`, `plc_no_encontrado`, `bloque_no_encontrado` (objeto no asignado a ningún workspace), `parametros_invalidos`.
+
+### 24. `insertar_copia_maestra` — args: `biblioteca`, `copia`, `modo`, opcionales `plc`, `grupo`, `destino`, `nombre` (requiere escritura)
+
+Petición: `{"id": 24, "op": "insertar_copia_maestra", "args": {"plc": "PLC_1", "biblioteca": "proyecto", "copia": "FB_PLANTILLA", "grupo": "", "modo": "rename"}}`
+Respuesta: `{"id": 24, "ok": true, "data": {"plc": "PLC_1", "destino": "bloque", "nombre": "FB_PLANTILLA", "numero": 4, "grupo": ""}}`
+`biblioteca` como en `listar_copias_maestras` (`"proyecto"` o `"global:<ruta .al21 o .zal21>"`, cerrada al terminar; `.zal21` vía `Retrieve` a carpeta temporal, `Base.xml:80122`). `modo` es `"throw_if_exists"`, `"rename"` o `"replace"` (`MasterCopyMode`, `Base.xml:82159`: `ThrowIfExists`/`Rename`/`Replace`). `destino` (ausente = `"bloque"`) elige la composición destino:
+
+| destino | composición (`CreateFrom(MasterCopy, MasterCopyMode)`, salvo HW) | raíz / `grupo` |
+|---|---|---|
+| `bloque` | `PlcBlockComposition` (`Step7.xml:4911`) | `BlockGroup.Blocks`, o `BlockGroup.Groups.Find(grupo).Blocks` (`bloque_no_encontrado` si no existe) |
+| `udt` | `PlcTypeComposition` (`Step7.xml:19103`) | `TypeGroup.Types`, o `TypeGroup.Groups.Find(grupo).Types` |
+| `tabla_tags` | `PlcTagTableComposition` (`Step7.xml:13864`) | `TagTableGroup.TagTables`, o `TagTableGroup.Groups.Find(grupo).TagTables` |
+| `tag` | `PlcTagComposition` (`Step7.xml:13522`) | `grupo` = tabla de tags: `TagTables.Find(grupo).Tags` |
+| `constante` | `PlcUserConstantComposition` (`Step7.xml:14431`) | `grupo` = tabla de tags: `TagTables.Find(grupo).UserConstants` |
+| `documento` | `PlcDocumentComposition` (`Step7.xml:8226`) | `TypeGroup.Documents`, o `TypeGroup.Groups.Find(grupo).Documents` |
+| `fuente_externa` | `PlcExternalSourceComposition` (`Step7.xml:9247`) | `ExternalSourceGroup.ExternalSources`, o `.Groups.Find(grupo).ExternalSources` |
+| `dispositivo` | `DeviceComposition.CreateFrom(MasterCopy)` (`Base.xml:33374`, **sin** `MasterCopyMode`) | `proyecto.Devices`; `plc` no se exige |
+| `item_dispositivo` | `DeviceItemComposition.CreateFrom(MasterCopy)` (`Base.xml:33896`, sin modo) | `grupo` = dispositivo destino: `Device.DeviceItems` |
+| `grupo_dispositivos` | `DeviceUserGroupComposition.CreateFrom(MasterCopy)` (`Base.xml:34095`, sin modo) | `proyecto.DeviceGroups` |
+| `subred` | `SubnetComposition.CreateFrom(MasterCopy)` (`Base.xml:67041`, sin modo) | `proyecto.Subnets` |
+
+**Validación de tipo antes de `CreateFrom`**: se lee `MasterCopy.ContentDescriptions` (`ContentType`, `System.Type`) y si no encaja con el destino, responde `parametros_invalidos` con el tipo real de la copia y lo que acepta el destino. Sin esto, `PlcBlockComposition.CreateFrom` sobre `SCADA_PROF` (`Siemens.Engineering.HW.DeviceImpl`, un dispositivo) fallaba con el error crudo de Openness: `Copying from the library failed. The copy cannot be created in the target location.` Si el texto de la copia no encaja en el destino, la excepción de Openness se propaga como `error_interno` honesto. No exige transacción activa (decisión tomada). Errores: `escritura_no_permitida`, `no_conectado`, `plc_no_encontrado`, `bloque_no_encontrado` (subgrupo de bloques inexistente), `parametros_invalidos` (copia inexistente, modo/destino desconocido, `plc` ausente en destino de PLC, tipo de copia incompatible con el destino, `nombre` duplicado o vacío, o `replace` en destino HW).
+
+**`nombre` (opcional)**: ninguna sobrecarga de `CreateFrom` admite un nombre (`Base.xml:33374`, `Step7.xml:4911`): el objeto creado hereda el nombre de la copia maestra. Si `nombre` viene, tras el `CreateFrom` el worker renombra el objeto creado con `SetAttribute("Name", nombre)` sobre su `IEngineeringObject` (`Base.xml:78594`, mismo mecanismo que `cambiar_propiedad`), en cualquier destino (PLC o HW: `Device`/`DeviceItem`/`DeviceUserGroup`/`Subnet` son `IEngineeringObject`), y la respuesta devuelve el **nuevo** nombre en la clave `nombre`. Si el nombre ya existe en el destino, el renombrado se rechaza con `parametros_invalidos` tipado y claro (en HW se pre-chequea antes del `CreateFrom` para no dejar una inserción huérfana; en PLC, el fallo de `SetAttribute` se traduce igual y el objeto insertado queda con su nombre inicial).
+
+**`modo` en destinos de hardware**: `DeviceComposition`/`DeviceItemComposition`/`DeviceUserGroupComposition`/`SubnetComposition` solo tienen `CreateFrom(MasterCopy)` (`Base.xml:33374`, `:33896`, `:34095`, `:67041`), sin sobrecarga con `MasterCopyMode`. Por tanto: `throw_if_exists` y `rename` se aceptan — `rename` equivale a insertar con `CreateFrom(MasterCopy)` y, si viene `nombre`, renombrar tras insertar; sin `nombre`, se acepta el nombre automático de TIA ante un conflicto (observado `SCADA_PROF_1`) — y `replace` se rechaza con `parametros_invalidos` (no hay equivalente seguro). En destinos de PLC, `rename`/`replace` siguen siendo el `MasterCopyMode` real de `CreateFrom(MasterCopy, MasterCopyMode)`.
+
+### 25. `vci_listar_mapeos` — args: `workspace` (requiere conexión)
+
+Petición: `{"id": 25, "op": "vci_listar_mapeos", "args": {"workspace": "Workspace_1"}}`
+Respuesta: `{"id": 25, "ok": true, "data": {"workspace": "Workspace_1", "mapeos": [{"nombre_fichero": "FB1", "formato": "SimaticML", "directorio": "Z:\\Compartida VM\\", "estado": "Equal", "objeto": "FB1"}]}}`
+Lee `Workspace.MappedObjects` sin llamar a `ConnectObject`: permite verificar asignaciones hechas en la UI de TIA. Cada mapeo lleva `nombre_fichero` (`MappedObject.FileNameWithoutExtension`), `formato` (`FileFormat`), `directorio` (`DirectoryPath.FullName`), `estado` (`Status.CompareState`) y `objeto` (nombre del objeto de ingeniería vía `GetAttribute("Name")`, o `null` si no se puede). Errores: `no_conectado`, `proyecto_no_disponible`, `parametros_invalidos` (workspace inexistente).
+
+### 26. `escanear_tablas_tags` — args: `plc` (cadena) (requiere conexión)
+
+Petición: `{"id": 26, "op": "escanear_tablas_tags", "args": {"plc": "PLC_1"}}`
+Respuesta: `{"id": 26, "ok": true, "data": {"tablas": [{"nombre": "Variables", "ruta": ""}, {"nombre": "Salidas", "ruta": "Procesos"}], "duracion_ms": 12.5}}`
+Replica la semántica de `zc-automation-suite` (`backend/zc_suite/tia_ops/tablas.py:16-36`): cada tabla lleva exactamente `nombre` y `ruta` (jerarquía de grupos de tablas con `/`, vacía en la raíz del PLC; una tabla sin nombre legible se salta). `duracion_ms` es el tiempo solo del bucle de escaneo medido con `Stopwatch` (misma clave que `escanear_bloques`; la suite lo mide con `time.perf_counter()`). Errores: `no_conectado`, `plc_no_encontrado`, `parametros_invalidos`, `resolvedor_no_disponible`.
+
+### 27. `escanear_tipos_usuario` — args: `plc` (cadena) (requiere conexión)
+
+Petición: `{"id": 27, "op": "escanear_tipos_usuario", "args": {"plc": "PLC_1"}}`
+Respuesta: `{"id": 27, "ok": true, "data": {"tipos": [{"nombre": "TipoMotor", "numero": null, "tipo": "UDT", "ruta": "", "extended": {"title": null, "author": null, "version": null, "programming_language": null, "memory_layout": null}}], "duracion_ms": 12.5}}`
+Replica la semántica de `zc-automation-suite` (`backend/zc_suite/tia_ops/bloques.py:164-195`, DTO `_dto` `:373-390`): cada tipo lleva `nombre`, `numero` (`null`: un UDT no tiene número), `tipo` (`"UDT"`), `ruta` (jerarquía de grupos, vacía en la raíz) y `extended` con `title`, `author`, `version`, `programming_language` y `memory_layout` (lo que TIA no expone queda a `null`; el literal `"no value"` se normaliza a `null`). Los tipos de `TypeGroup.Types` son `PlcStruct` (no `PlcUserDataType`) y NO soportan `Title`/`Author`/`Version`/`MemoryLayout`: `extended` se lee con `GetAttributeInfos()` cacheada por tipo concreto (un solo tipo, `PlcStruct`) y solo `HeaderName`/`HeaderAuthor`/`HeaderVersion`/`MemoryLayout` declarados se leen con `GetAttribute`; las demás claves quedan a `null` sin excepción, y las cinco siempre están presentes. `duracion_ms` es el tiempo solo del bucle de escaneo medido con `Stopwatch` (misma clave que `escanear_bloques`; la suite lo mide con `time.perf_counter()`). Errores: `no_conectado`, `plc_no_encontrado`, `parametros_invalidos`, `resolvedor_no_disponible`.
+
+### 28. `listar_dispositivos` — sin args (requiere conexión)
+
+Petición: `{"id": 28, "op": "listar_dispositivos", "args": {}}`
+Respuesta: `{"id": 28, "ok": true, "data": {"dispositivos": [{"nombre": "SCADA_PROF", "tipo": "Siemens.Engineering.HW.DeviceImpl", "numero_items": 3}]}}`
+Recorre `Project.Devices` (Core.cs:197) — solo los dispositivos de
+`Project.Devices`; los de `DeviceGroups` no se recorren aquí. Cada
+dispositivo lleva `nombre` (propiedad CLR `Device.Name`, sin
+`GetAttribute("Name")`: preguntar un atributo no declarado cuesta
+~0,56 s por excepción en V21), `tipo` (nombre completo del tipo CLR,
+`GetType().FullName`) y `numero_items` (recuento de `DeviceItems`
+directos, Hardware.cs:116). Errores: `no_conectado`,
+`proyecto_no_disponible`, `resolvedor_no_disponible`. Pendiente de
+verificar en vivo contra TIA (NO_VERIFICADO.md): no se ha ejecutado
+contra un TIA real en esta sesión y no se inventan literales.
+
+## Casos de contrato (C1..C28)
 
 Los reutilizan `python/tests/test_contrato.py` (automático contra el worker
 falso) y las pruebas manuales de Windows (`docs/PRUEBAS_WINDOWS.md`, punto 10
@@ -238,6 +368,21 @@ con un pid válido; "transaccion" = además `transaccion_iniciar`.
 | C13 | `transaccion_revertir` | `{}` | sin transacción | error `transaccion_no_activa` |
 | C14 | `crear_proyecto` | `{"carpeta": <tmp>, "nombre": "ProyectoContrato"}` | — | ok; claves `nombre`, `ruta`; carpeta creada |
 | C15 | `listar_atributos` | `{"plc": "PLC_1", "bloque": "FB1"}` | conectado | ok; clave `atributos`; cada atributo con `nombre` y `acceso` |
+| C16 | `escanear_bloques` | `{"plc": "PLC_1"}` | conectado | ok; claves `bloques` y `duracion_ms`; cada bloque con `nombre`, `numero`, `tipo`, `ruta` y `extended` (cinco claves) |
+| C17 | `vci_listar_workspaces` | `{}` | conectado | ok; clave `workspaces`; cada workspace con `nombre`, `root`, `idioma`, `ruta_biblioteca_global` y `objetos_mapeados` |
+| C18 | `vci_formatos` | `{"plc": "PLC_1", "bloque": "FB1"}` | conectado | ok; claves `plc`, `bloque`, `formatos` |
+| C19 | `listar_copias_maestras` | `{"biblioteca": "proyecto"}` | conectado | ok; claves `biblioteca`, `copias_maestras`; cada copia con `nombre`, `autor`, `carpeta`, `tipo`, `contenido` (`SCADA_PROF.tipo = "Siemens.Engineering.HW.DeviceImpl"`) |
+| C20 | `abrir_biblioteca` | `{"ruta": "C:\\Librerias\\Global.al21"}` (también `.zal21`, vía `Retrieve`) | conectado | ok; claves `nombre`, `ruta`, `copias_maestras`; `ruta` es la del archivo |
+| C21 | `vci_asignar` | `{"plc": "PLC_1", "bloque": "FB1", "workspace": "Workspace_1", "nombre_fichero": "FB1", "formato": "SimaticML"}` (`carpeta_relativa`/`tipo_objeto` opcionales) | conectado | ok; claves `workspace`, `archivo`, `carpeta_relativa`, `api` (`export` si no estaba mapeado), `estado` |
+| C22 | `vci_sincronizar` | `{"plc": "PLC_1", "bloque": "FB1", "modo": "proyecto_a_workspace"}` (`tipo_objeto` opcional) | asignado | ok; claves `plc`, `bloque`, `tipo_objeto`, `modo`, `estado` |
+| C23 | `vci_desasignar` | `{"plc": "PLC_1", "bloque": "FB1"}` (`tipo_objeto` opcional) | asignado | ok; claves `plc`, `bloque`, `tipo_objeto`, `workspace`, `desasignado` |
+| C24 | `insertar_copia_maestra` | `{"plc": "PLC_1", "biblioteca": "proyecto", "copia": "FB_PLANTILLA", "grupo": "", "modo": "rename"}` | conectado | ok; claves `plc`, `destino`, `nombre`, `numero`, `grupo`; el bloque creado aparece en `listar_bloques` (`SCADA_PROF` es un dispositivo: con `destino: "dispositivo"` y `modo: "rename"` + `nombre` opcional inserta en `proyecto.Devices` renombrándolo; en `bloque` da `parametros_invalidos`) |
+| C25 | `vci_listar_mapeos` | `{"workspace": "Workspace_1"}` | conectado | ok; claves `workspace`, `mapeos`; cada mapeo con `nombre_fichero`, `formato`, `directorio`, `estado` y `objeto` |
+| C26 | `escanear_tablas_tags` | `{"plc": "PLC_1"}` | conectado | ok; claves `tablas` y `duracion_ms`; cada tabla con `nombre` y `ruta` |
+| C27 | `escanear_tipos_usuario` | `{"plc": "PLC_1"}` | conectado | ok; claves `tipos` y `duracion_ms`; cada tipo con `nombre`, `numero` (`null`), `tipo` (`"UDT"`), `ruta` y `extended` (cinco claves) |
+| C28 | `listar_dispositivos` | `{}` | conectado | ok; clave `dispositivos`; cada dispositivo con `nombre`, `tipo` (nombre completo del tipo CLR) y `numero_items` (entero) |
+
+"asignado" = además `vci_asignar` del caso C21 sobre `PLC_1/FB1`.
 
 Nota: en el worker real, C13 con transacción activa revertiría (caso positivo
 cubierto por la suite Python y por PRUEBAS_WINDOWS punto 5).

@@ -43,6 +43,9 @@ class Cliente:
         self._proc: subprocess.Popen[str] | None = None
         self._cola: queue.Queue[Any] = queue.Queue()
         self._siguiente_id = 0
+        # Ultimo pid de un 'conectar' con exito: tras relanzar el worker
+        # por timeout o muerte se reconecta automaticamente a el.
+        self._pid_conectado: int | None = None
 
     # --- acceso de prueba ---
 
@@ -50,6 +53,11 @@ class Cliente:
     def proceso(self) -> subprocess.Popen[str] | None:
         """Último proceso lanzado (o None si nunca se arrancó)."""
         return self._proc
+
+    @property
+    def pid_conectado(self) -> int | None:
+        """Pid del último 'conectar' con éxito (o None si no hubo)."""
+        return self._pid_conectado
 
     # --- ciclo de vida ---
 
@@ -141,51 +149,94 @@ class Cliente:
         """Envía una petición y devuelve la Respuesta del worker.
 
         Timeout o muerte del worker devuelven Respuesta de error tipada
-        (tipo ``timeout`` / ``worker_muerto``) y relanzan el worker.
+        (tipo ``timeout`` / ``worker_muerto``) y relanzan el worker. Si
+        antes hubo un ``conectar`` con éxito, tras relanzar se reconecta
+        automáticamente a ese pid antes de devolver el error, para que la
+        siguiente operación vuelva a tener portal. Si la reconexión
+        falla, el error original se devuelve igual (con el motivo del
+        fallo de reconexión añadido al mensaje).
         """
         with self._lock:
-            if self._proc is None or self._proc.poll() is not None:
-                self._arrancar()
-            self._siguiente_id += 1
-            id_ = self._siguiente_id
-            peticion = p.Peticion(id=id_, op=op, args=dict(args or {}))
-            linea = p.serializar_peticion(peticion)
-            assert self._proc is not None
-            try:
-                assert self._proc.stdin is not None
-                self._proc.stdin.write(linea + "\n")
-                self._proc.stdin.flush()
-            except (BrokenPipeError, OSError):
-                self._matar()
-                return p.respuesta_error(
-                    id_, p.WORKER_MUERTO, f"el worker murió antes de aceptar {op!r}"
-                )
-
-            espera = float(timeout) if timeout is not None else self._espera_para(op)
-            try:
-                elemento = self._cola.get(timeout=espera)
-            except queue.Empty:
-                self._matar()
-                self._arrancar()
-                return p.respuesta_error(
-                    id_, p.TIMEOUT, f"timeout de {espera:g}s en {op!r}; worker reiniciado"
-                )
-
-            if elemento is _EOF:
-                self._matar()
-                self._arrancar()
-                return p.respuesta_error(
-                    id_, p.WORKER_MUERTO, f"el worker murió procesando {op!r}"
-                )
-
-            try:
-                respuesta = p.parsear_respuesta(elemento)
-            except p.ErrorProtocolo as exc:
-                return p.respuesta_error(id_, p.RESPUESTA_INVALIDA, str(exc))
-            if respuesta.id != id_:
-                return p.respuesta_error(
-                    id_,
-                    p.RESPUESTA_INVALIDA,
-                    f"id {respuesta.id!r} inesperado (se esperaba {id_})",
-                )
+            respuesta = self._enviar_una_vez(op, args, timeout)
+            if respuesta.ok and op == p.CONECTAR:
+                pid = (respuesta.data or {}).get("pid")
+                if isinstance(pid, int) and not isinstance(pid, bool):
+                    self._pid_conectado = pid
+            if (
+                respuesta.error is not None
+                and respuesta.error.tipo in (p.TIMEOUT, p.WORKER_MUERTO)
+                and op != p.CONECTAR
+                and self._pid_conectado is not None
+            ):
+                reconexion = self._reconectar(self._pid_conectado)
+                if not reconexion.ok:
+                    detalle = reconexion.error
+                    respuesta = p.respuesta_error(
+                        respuesta.id,
+                        respuesta.error.tipo,
+                        respuesta.error.mensaje
+                        + f"; reconexión al pid {self._pid_conectado} falló: "
+                        + (f"{detalle.tipo}: {detalle.mensaje}" if detalle else "sin detalle"),
+                    )
             return respuesta
+
+    def _reconectar(self, pid: int) -> p.Respuesta:
+        """Reenvía ``conectar`` al pid recordado en el worker relanzado.
+
+        Usa _enviar_una_vez (sin reconexión recursiva). Con el lock ya
+        tomado por ``enviar`` (RLock). Si el worker quedó sin arrancar
+        (pipe roto en _enviar_una_vez), se arranca antes de conectar.
+        """
+        if self._proc is None or self._proc.poll() is not None:
+            self._arrancar()
+        return self._enviar_una_vez(p.CONECTAR, {"pid": pid}, None)
+
+    def _enviar_una_vez(
+        self, op: str, args: dict[str, Any] | None = None, timeout: float | None = None
+    ) -> p.Respuesta:
+        """Una petición sin reconexión: timeout/muerte relanzan el worker."""
+        if self._proc is None or self._proc.poll() is not None:
+            self._arrancar()
+        self._siguiente_id += 1
+        id_ = self._siguiente_id
+        peticion = p.Peticion(id=id_, op=op, args=dict(args or {}))
+        linea = p.serializar_peticion(peticion)
+        assert self._proc is not None
+        try:
+            assert self._proc.stdin is not None
+            self._proc.stdin.write(linea + "\n")
+            self._proc.stdin.flush()
+        except (BrokenPipeError, OSError):
+            self._matar()
+            return p.respuesta_error(
+                id_, p.WORKER_MUERTO, f"el worker murió antes de aceptar {op!r}"
+            )
+
+        espera = float(timeout) if timeout is not None else self._espera_para(op)
+        try:
+            elemento = self._cola.get(timeout=espera)
+        except queue.Empty:
+            self._matar()
+            self._arrancar()
+            return p.respuesta_error(
+                id_, p.TIMEOUT, f"timeout de {espera:g}s en {op!r}; worker reiniciado"
+            )
+
+        if elemento is _EOF:
+            self._matar()
+            self._arrancar()
+            return p.respuesta_error(
+                id_, p.WORKER_MUERTO, f"el worker murió procesando {op!r}"
+            )
+
+        try:
+            respuesta = p.parsear_respuesta(elemento)
+        except p.ErrorProtocolo as exc:
+            return p.respuesta_error(id_, p.RESPUESTA_INVALIDA, str(exc))
+        if respuesta.id != id_:
+            return p.respuesta_error(
+                id_,
+                p.RESPUESTA_INVALIDA,
+                f"id {respuesta.id!r} inesperado (se esperaba {id_})",
+            )
+        return respuesta

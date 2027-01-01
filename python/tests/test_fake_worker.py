@@ -5,6 +5,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -99,6 +100,77 @@ def test_listar_plcs_y_bloques(proc):
     assert nombres == ["OB1", "FB1", "DB1"]
     assert all({"nombre", "numero", "lenguaje"} <= set(b) for b in bloques["data"]["bloques"])
     inexistente = pedir(proc, peticion(5, p.LISTAR_BLOQUES, plc="PLC_9"))
+    assert inexistente["error"]["tipo"] == p.PLC_NO_ENCONTRADO
+
+
+def test_listar_dispositivos(proc):
+    sin_conectar = pedir(proc, peticion(1, p.LISTAR_DISPOSITIVOS))
+    assert sin_conectar["ok"] is False
+    assert sin_conectar["error"]["tipo"] == p.NO_CONECTADO
+    pedir(proc, peticion(2, p.CONECTAR, pid=4321))
+    respuesta = pedir(proc, peticion(3, p.LISTAR_DISPOSITIVOS))
+    assert respuesta["ok"] is True
+    dispositivos = respuesta["data"]["dispositivos"]
+    assert [d["nombre"] for d in dispositivos] == ["PLC_1", "PLC_2", "SCADA_PROF"]
+    assert all({"nombre", "tipo", "numero_items"} <= set(d) for d in dispositivos)
+    assert all(d["tipo"] == "Siemens.Engineering.HW.DeviceImpl" for d in dispositivos)
+    assert {d["nombre"]: d["numero_items"] for d in dispositivos} == {
+        "PLC_1": 2, "PLC_2": 1, "SCADA_PROF": 3}
+
+
+def test_escanear_bloques(proc):
+    sin_conectar = pedir(proc, peticion(1, p.ESCANEAR_BLOQUES, plc="PLC_1"))
+    assert sin_conectar["error"]["tipo"] == p.NO_CONECTADO
+    pedir(proc, peticion(2, p.CONECTAR, pid=4321))
+    respuesta = pedir(proc, peticion(3, p.ESCANEAR_BLOQUES, plc="PLC_1"))
+    assert respuesta["ok"] is True
+    assert isinstance(respuesta["data"]["duracion_ms"], (int, float))
+    bloques = respuesta["data"]["bloques"]
+    assert [b["nombre"] for b in bloques] == ["OB1", "FB1", "DB1"]
+    assert [b["tipo"] for b in bloques] == ["OB", "FB", "DB"]
+    assert all(
+        {"nombre", "numero", "tipo", "ruta", "extended"} <= set(b) and
+        {"title", "author", "version", "programming_language", "memory_layout"}
+        <= set(b["extended"])
+        for b in bloques
+    )
+    inexistente = pedir(proc, peticion(4, p.ESCANEAR_BLOQUES, plc="PLC_9"))
+    assert inexistente["error"]["tipo"] == p.PLC_NO_ENCONTRADO
+
+
+def test_escanear_tablas_tags(proc):
+    sin_conectar = pedir(proc, peticion(1, p.ESCANEAR_TABLAS_TAGS, plc="PLC_1"))
+    assert sin_conectar["error"]["tipo"] == p.NO_CONECTADO
+    pedir(proc, peticion(2, p.CONECTAR, pid=4321))
+    respuesta = pedir(proc, peticion(3, p.ESCANEAR_TABLAS_TAGS, plc="PLC_1"))
+    assert respuesta["ok"] is True
+    assert isinstance(respuesta["data"]["duracion_ms"], (int, float))
+    tablas = respuesta["data"]["tablas"]
+    assert [t["nombre"] for t in tablas] == ["Variables", "Entradas", "Salidas"]
+    assert all({"nombre", "ruta"} <= set(t) for t in tablas)
+    assert next(t for t in tablas if t["nombre"] == "Salidas")["ruta"] == "Procesos"
+    inexistente = pedir(proc, peticion(4, p.ESCANEAR_TABLAS_TAGS, plc="PLC_9"))
+    assert inexistente["error"]["tipo"] == p.PLC_NO_ENCONTRADO
+
+
+def test_escanear_tipos_usuario(proc):
+    sin_conectar = pedir(proc, peticion(1, p.ESCANEAR_TIPOS_USUARIO, plc="PLC_1"))
+    assert sin_conectar["error"]["tipo"] == p.NO_CONECTADO
+    pedir(proc, peticion(2, p.CONECTAR, pid=4321))
+    respuesta = pedir(proc, peticion(3, p.ESCANEAR_TIPOS_USUARIO, plc="PLC_1"))
+    assert respuesta["ok"] is True
+    assert isinstance(respuesta["data"]["duracion_ms"], (int, float))
+    tipos = respuesta["data"]["tipos"]
+    assert [t["nombre"] for t in tipos] == ["TipoMotor", "TipoBomba"]
+    assert all(
+        {"nombre", "numero", "tipo", "ruta", "extended"} <= set(t)
+        and t["numero"] is None and t["tipo"] == "UDT"
+        and {"title", "author", "version", "programming_language",
+             "memory_layout"} <= set(t["extended"])
+        for t in tipos
+    )
+    assert next(t for t in tipos if t["nombre"] == "TipoBomba")["ruta"] == "Procesos"
+    inexistente = pedir(proc, peticion(4, p.ESCANEAR_TIPOS_USUARIO, plc="PLC_9"))
     assert inexistente["error"]["tipo"] == p.PLC_NO_ENCONTRADO
 
 
@@ -279,6 +351,9 @@ def test_eof_con_transaccion_abierta_reviente_y_sale(tmp_path):
     assert lineas == [{"evento": "reversion", "texto": "a medias", "motivo": "stdin_cerrado"}]
 
 
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="en Windows SIGTERM termina el proceso sin entregar "
+                           "el handler de signal (TerminateProcess)")
 def test_sigterm_con_transaccion_abierta_reviente(tmp_path):
     journal = tmp_path / "journal.log"
     proc = lanzar("--permitir-escritura", "--journal", str(journal))
@@ -326,6 +401,526 @@ def test_crear_proyecto_con_transaccion_activa_falla(tmp_path):
         assert not (tmp_path / "ProyectoConTransaccion").exists()
 
 
+def test_vci_listar_workspaces_y_formatos(proc):
+    sin_conectar = pedir(proc, peticion(1, p.VCI_LISTAR_WORKSPACES))
+    assert sin_conectar["error"]["tipo"] == p.NO_CONECTADO
+    pedir(proc, peticion(2, p.CONECTAR, pid=4321))
+    workspaces = pedir(proc, peticion(3, p.VCI_LISTAR_WORKSPACES))["data"]["workspaces"]
+    assert [ws["nombre"] for ws in workspaces] == ["Workspace_1", "ZC_PLANTILLAS"]
+    assert all({"nombre", "root", "idioma", "ruta_biblioteca_global",
+                "objetos_mapeados"} <= set(ws) for ws in workspaces)
+    formatos = pedir(proc, peticion(4, p.VCI_FORMATOS, plc="PLC_1", bloque="FB1"))
+    assert formatos["data"]["formatos"] == ["SimaticML", "SimaticSD"]
+    inexistente = pedir(proc, peticion(5, p.VCI_FORMATOS, plc="PLC_1", bloque="FB9"))
+    assert inexistente["error"]["tipo"] == p.BLOQUE_NO_ENCONTRADO
+
+
+def test_listar_copias_maestras_y_abrir_biblioteca(proc):
+    pedir(proc, peticion(1, p.CONECTAR, pid=4321))
+    proyecto = pedir(proc, peticion(2, p.LISTAR_COPIAS_MAESTRAS, biblioteca="proyecto"))
+    copias = proyecto["data"]["copias_maestras"]
+    scada = next(c for c in copias if c["nombre"] == "SCADA_PROF")
+    assert scada["autor"] == "Demo" and scada["carpeta"] == "SCADA"
+    # ContentDescriptions reales: SCADA_PROF es un dispositivo, no un bloque.
+    assert scada["tipo"] == "Siemens.Engineering.HW.DeviceImpl"
+    assert scada["contenido"] == [{"nombre": "SCADA_PROF",
+                                   "tipo": "Siemens.Engineering.HW.DeviceImpl"}]
+    assert all({"nombre", "autor", "carpeta", "tipo", "contenido"} <= set(c)
+                for c in copias)
+    global_ = pedir(proc, peticion(3, p.LISTAR_COPIAS_MAESTRAS,
+                                   biblioteca=r"global:C:\Librerias\Global.al21"))
+    assert global_["data"]["copias_maestras"][0]["nombre"] == "GLOBAL_FB1"
+    # .zal21 comprimida: mismo contrato (el real usa Retrieve, Base.xml:80122).
+    comprimida = pedir(proc, peticion(4, p.LISTAR_COPIAS_MAESTRAS,
+                                      biblioteca=r"global:C:\Librerias\Global.zal21"))
+    assert comprimida["data"]["copias_maestras"][0]["nombre"] == "GLOBAL_FB1"
+    mala = pedir(proc, peticion(5, p.LISTAR_COPIAS_MAESTRAS, biblioteca="otra"))
+    assert mala["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    abierta = pedir(proc, peticion(6, p.ABRIR_BIBLIOTECA,
+                                   ruta=r"C:\Librerias\Global.al21"))
+    assert abierta["data"]["nombre"] == "Global"
+    assert abierta["data"]["copias_maestras"] == 1
+    abierta_zal21 = pedir(proc, peticion(7, p.ABRIR_BIBLIOTECA,
+                                         ruta=r"C:\Librerias\Global.zal21"))
+    assert abierta_zal21["data"]["nombre"] == "Global"
+    assert abierta_zal21["data"]["ruta"] == r"C:\Librerias\Global.zal21"
+    assert abierta_zal21["data"]["copias_maestras"] == 1
+    sin_extension = pedir(proc, peticion(8, p.ABRIR_BIBLIOTECA, ruta=r"C:\x.txt"))
+    # Orden del real (AbrirGlobal): existencia antes que extension, asi
+    # que una .txt inexistente da el mensaje de fichero inexistente.
+    assert sin_extension["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    assert sin_extension["error"]["mensaje"] == (
+        r"no existe el fichero de biblioteca global: C:\x.txt")
+    # insertar_copia_maestra desde global .zal21 (mismo prefijo global:).
+    insertada = pedir(proc, peticion(9, p.INSERTAR_COPIA_MAESTRA,
+                                     plc="PLC_1",
+                                     biblioteca=r"global:C:\Librerias\Global.zal21",
+                                     copia="GLOBAL_FB1", grupo="", modo="rename"))
+    assert insertada["ok"] is True
+    assert insertada["data"]["nombre"] == "GLOBAL_FB1"
+
+
+def test_biblioteca_global_ya_abierta_por_tia(proc):
+    """La global real de PLC que TIA ya tiene abierta (IsOpen): el fake
+    devuelve ok con SCADA_PROF (autor ABH, carpeta SCADA, dispositivo),
+    igual que el worker real usando la instancia viva sin reabrirla."""
+    pedir(proc, peticion(1, p.CONECTAR, pid=4321))
+    ruta = (r"C:\ZC_Proyectos\Libreria\ZC_ESTANDAR_ALIMENTACION-0.0.1"
+            r"\ZC_ESTANDAR_ALIMENTACION-0.0.1.al21")
+    abierta = pedir(proc, peticion(2, p.ABRIR_BIBLIOTECA, ruta=ruta))
+    assert abierta["ok"] is True, abierta
+    assert abierta["data"]["nombre"] == "ZC_ESTANDAR_ALIMENTACION-0.0.1"
+    assert abierta["data"]["ruta"] == ruta
+    assert abierta["data"]["copias_maestras"] == 1
+    copias = pedir(proc, peticion(3, p.LISTAR_COPIAS_MAESTRAS,
+                                  biblioteca="global:" + ruta))
+    assert copias["ok"] is True, copias
+    assert copias["data"]["copias_maestras"] == [
+        {"nombre": "SCADA_PROF", "autor": "ABH", "carpeta": "SCADA",
+         "tipo": "Siemens.Engineering.HW.DeviceImpl",
+         "contenido": [{"nombre": "SCADA_PROF",
+                        "tipo": "Siemens.Engineering.HW.DeviceImpl"}]}]
+    # Insensible a mayusculas: misma biblioteca con ruta en minusculas.
+    minusculas = pedir(proc, peticion(4, p.LISTAR_COPIAS_MAESTRAS,
+                                      biblioteca="global:" + ruta.lower()))
+    assert minusculas["ok"] is True
+    assert minusculas["data"]["copias_maestras"][0]["nombre"] == "SCADA_PROF"
+
+
+def test_biblioteca_global_inexistente(proc):
+    """Mismo contrato de errores que AbrirGlobal del worker real:
+    .al21/.zal21 inexistentes -> parametros_invalidos con 'no existe el
+    fichero...'; ruta vacia -> mensaje de ruta no vacia; .txt inexistente
+    -> existencia antes que extension. Solo las rutas simuladas
+    (C:\\Librerias\\Global.*) o reales en disco se consideran existentes."""
+    pedir(proc, peticion(1, p.CONECTAR, pid=4321))
+    no_existe = r"C:\no\existe\no.existe.zal21"
+    no_existe_al21 = r"C:\no\existe\no.existe.al21"
+    casos = [
+        (pedir(proc, peticion(2, p.ABRIR_BIBLIOTECA, ruta=no_existe)), no_existe),
+        (pedir(proc, peticion(3, p.ABRIR_BIBLIOTECA, ruta=no_existe_al21)),
+         no_existe_al21),
+        (pedir(proc, peticion(4, p.LISTAR_COPIAS_MAESTRAS,
+                              biblioteca="global:" + no_existe)), no_existe),
+        (pedir(proc, peticion(5, p.INSERTAR_COPIA_MAESTRA, plc="PLC_1",
+                              biblioteca="global:" + no_existe,
+                              copia="GLOBAL_FB1", grupo="", modo="rename")),
+         no_existe),
+    ]
+    for respuesta, ruta in casos:
+        assert respuesta["ok"] is False, respuesta
+        assert respuesta["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+        assert respuesta["error"]["mensaje"] == (
+            "no existe el fichero de biblioteca global: " + ruta)
+    vacia = pedir(proc, peticion(6, p.ABRIR_BIBLIOTECA, ruta=""))
+    assert vacia["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    assert vacia["error"]["mensaje"] == (
+        "'ruta' debe ser una ruta no vacia a una biblioteca .al21 o .zal21")
+    txt = pedir(proc, peticion(7, p.LISTAR_COPIAS_MAESTRAS,
+                               biblioteca=r"global:C:\temp\cosa.txt"))
+    assert txt["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    assert txt["error"]["mensaje"] == (
+        r"no existe el fichero de biblioteca global: C:\temp\cosa.txt")
+    # Extension invalida pero fichero real en disco: extension, no existencia.
+    with tempfile.NamedTemporaryFile(suffix=".txt", delete=False) as tmp:
+        ruta_txt_real = tmp.name
+    try:
+        real_txt = pedir(proc, peticion(8, p.ABRIR_BIBLIOTECA, ruta=ruta_txt_real))
+        assert real_txt["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+        assert real_txt["error"]["mensaje"].startswith(
+            "'ruta' debe terminar en .al21 (extraida) o .zal21")
+    finally:
+        os.unlink(ruta_txt_real)
+
+
+def test_vci_asignar_sincronizar_desasignar(proc):
+    pedir(proc, peticion(1, p.CONECTAR, pid=4321))
+    asignar = pedir(proc, peticion(2, p.VCI_ASIGNAR, plc="PLC_1", bloque="FB1",
+                                   workspace="Workspace_1",
+                                   carpeta_relativa="bloques",
+                                   nombre_fichero="FB1", formato="SimaticML"))
+    assert asignar["ok"] is True
+    assert asignar["data"] == {"plc": "PLC_1", "bloque": "FB1",
+                               "tipo_objeto": "bloque",
+                               "workspace": "Workspace_1", "archivo": "FB1",
+                               "carpeta_relativa": "Bloques de programa",
+                               "api": "export", "estado": "Equal"}
+    listado = pedir(proc, peticion(3, p.VCI_LISTAR_WORKSPACES))["data"]["workspaces"]
+    assert next(ws for ws in listado if ws["nombre"] == "Workspace_1")["objetos_mapeados"] == 1
+    formato_malo = pedir(proc, peticion(4, p.VCI_ASIGNAR, plc="PLC_1", bloque="DB1",
+                                        workspace="Workspace_1",
+                                        carpeta_relativa="bloques",
+                                        nombre_fichero="DB1", formato="XML"))
+    assert formato_malo["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    workspace_malo = pedir(proc, peticion(5, p.VCI_ASIGNAR, plc="PLC_1", bloque="DB1",
+                                          workspace="NoExiste",
+                                          carpeta_relativa="bloques",
+                                          nombre_fichero="DB1", formato="SimaticML"))
+    assert workspace_malo["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    sincronizar = pedir(proc, peticion(6, p.VCI_SINCRONIZAR, plc="PLC_1", bloque="FB1",
+                                       modo="proyecto_a_workspace"))
+    assert sincronizar["ok"] is True
+    assert sincronizar["data"] == {"plc": "PLC_1", "bloque": "FB1",
+                                   "tipo_objeto": "bloque",
+                                   "modo": "proyecto_a_workspace", "estado": "Equal"}
+    modo_malo = pedir(proc, peticion(7, p.VCI_SINCRONIZAR, plc="PLC_1", bloque="FB1",
+                                     modo="otro"))
+    assert modo_malo["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    desasignar = pedir(proc, peticion(8, p.VCI_DESASIGNAR, plc="PLC_1", bloque="FB1"))
+    assert desasignar["ok"] is True and desasignar["data"]["desasignado"] is True
+    sin_mapeo = pedir(proc, peticion(9, p.VCI_DESASIGNAR, plc="PLC_1", bloque="FB1"))
+    assert sin_mapeo["error"]["tipo"] == p.BLOQUE_NO_ENCONTRADO
+    assert "vci_asignar" in sin_mapeo["error"]["mensaje"]
+
+
+def test_vci_listar_mapeos_y_traduccion_errores(proc):
+    pedir(proc, peticion(1, p.CONECTAR, pid=4321))
+    # Sin asignar: lista vacía; workspace inexistente: parametros_invalidos.
+    vacio = pedir(proc, peticion(2, p.VCI_LISTAR_MAPEOS, workspace="Workspace_1"))
+    assert vacio["ok"] is True and vacio["data"]["mapeos"] == []
+    malo = pedir(proc, peticion(3, p.VCI_LISTAR_MAPEOS, workspace="NoExiste"))
+    assert malo["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    # Asignar sin carpeta_relativa (opcional): directorio = RootPath exacto.
+    asignar = pedir(proc, peticion(4, p.VCI_ASIGNAR, plc="PLC_1", bloque="FB1",
+                                   workspace="Workspace_1",
+                                   nombre_fichero="FB1", formato="SimaticML"))
+    assert asignar["ok"] is True, asignar
+    assert asignar["data"]["carpeta_relativa"] == "Bloques de programa"
+    mapeos = pedir(proc, peticion(5, p.VCI_LISTAR_MAPEOS,
+                                  workspace="Workspace_1"))["data"]["mapeos"]
+    assert mapeos == [{"nombre_fichero": "FB1", "formato": "SimaticML",
+                       "directorio": r"Z:\Compartida VM\\",
+                       "estado": "Equal", "objeto": "FB1", "tipo_objeto": "bloque"}]
+    # Reasignar en el MISMO workspace con estado Equal: reconecta (connect),
+    # no falla con "Files are already mapped.".
+    reconectar = pedir(proc, peticion(6, p.VCI_ASIGNAR, plc="PLC_1", bloque="FB1",
+                                      workspace="Workspace_1",
+                                      nombre_fichero="FB1", formato="SimaticML"))
+    assert reconectar["ok"] is True, reconectar
+    assert reconectar["data"]["api"] == "connect"
+    assert reconectar["data"]["estado"] == "Equal"
+    assert reconectar["data"]["carpeta_relativa"] == "Bloques de programa"
+    # RootPath UNC no accesible: parametros_invalidos con mensaje claro.
+    unc = pedir(proc, peticion(7, p.VCI_ASIGNAR, plc="PLC_1", bloque="DB1",
+                               workspace="ZC_PLANTILLAS",
+                               nombre_fichero="DB1", formato="SimaticML"))
+    assert unc["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    assert "no existe en disco" in unc["error"]["mensaje"]
+    # Con carpeta_relativa: se acepta y se valida, pero el export real
+    # usa el RootPath exacto y la subcarpeta la decide el workspace por
+    # tipo (bloque -> "Bloques de programa"), no el argumento pedido.
+    pedir(proc, peticion(8, p.VCI_DESASIGNAR, plc="PLC_1", bloque="FB1"))
+    con_carpeta = pedir(proc, peticion(9, p.VCI_ASIGNAR, plc="PLC_1", bloque="FB1",
+                                       workspace="Workspace_1",
+                                       carpeta_relativa="bloques",
+                                       nombre_fichero="FB1", formato="SimaticML"))
+    assert con_carpeta["ok"] is True
+    assert con_carpeta["data"]["carpeta_relativa"] == "Bloques de programa"
+    mapeos2 = pedir(proc, peticion(10, p.VCI_LISTAR_MAPEOS,
+                                   workspace="Workspace_1"))["data"]["mapeos"]
+    assert mapeos2[0]["directorio"] == r"Z:\Compartida VM\\"
+
+
+def test_vci_asignar_tabla_y_udt(proc):
+    pedir(proc, peticion(1, p.CONECTAR, pid=4321))
+    tabla = pedir(proc, peticion(2, p.VCI_ASIGNAR, plc="PLC_1", bloque="Variables",
+                                 tipo_objeto="tabla", workspace="Workspace_1",
+                                 carpeta_relativa=r"Bloques de programa\2000",
+                                 nombre_fichero="Variables", formato="SimaticML"))
+    assert tabla["ok"] is True, tabla
+    assert tabla["data"]["api"] == "export"
+    assert tabla["data"]["tipo_objeto"] == "tabla"
+    assert tabla["data"]["carpeta_relativa"] == "Variables PLC"
+    assert tabla["data"]["estado"] == "Equal"
+    formato_malo = pedir(proc, peticion(3, p.VCI_ASIGNAR, plc="PLC_1",
+                                        bloque="Entradas", tipo_objeto="tabla",
+                                        workspace="Workspace_1",
+                                        nombre_fichero="Entradas",
+                                        formato="SimaticSD"))
+    assert formato_malo["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    sinc_tabla = pedir(proc, peticion(4, p.VCI_SINCRONIZAR, plc="PLC_1",
+                                      bloque="Variables", tipo_objeto="tabla",
+                                      modo="workspace_a_proyecto"))
+    assert sinc_tabla["ok"] is True
+    assert sinc_tabla["data"]["tipo_objeto"] == "tabla"
+    assert sinc_tabla["data"]["estado"] == "Equal"
+    des_tabla = pedir(proc, peticion(5, p.VCI_DESASIGNAR, plc="PLC_1",
+                                     bloque="Variables", tipo_objeto="tabla"))
+    assert des_tabla["ok"] is True and des_tabla["data"]["desasignado"] is True
+    udt = pedir(proc, peticion(6, p.VCI_ASIGNAR, plc="PLC_1", bloque="TipoMotor",
+                               tipo_objeto="udt", workspace="Workspace_1",
+                               nombre_fichero="TipoMotor", formato="SimaticSD"))
+    assert udt["ok"] is True, udt
+    assert udt["data"]["api"] == "export" and udt["data"]["tipo_objeto"] == "udt"
+    assert udt["data"]["carpeta_relativa"] == "Tipos de datos PLC"
+    sinc_udt = pedir(proc, peticion(7, p.VCI_SINCRONIZAR, plc="PLC_1",
+                                    bloque="TipoMotor", tipo_objeto="udt",
+                                    modo="proyecto_a_workspace"))
+    assert sinc_udt["ok"] is True and sinc_udt["data"]["estado"] == "Equal"
+    tipo_malo = pedir(proc, peticion(8, p.VCI_DESASIGNAR, plc="PLC_1",
+                                     bloque="TipoMotor", tipo_objeto="otro"))
+    assert tipo_malo["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+
+
+def test_vci_subcarpeta_real_por_tipo_y_desasignar(proc):
+    # Comportamiento verificado en vivo contra TIA V21 (2027-01-01): la
+    # subcarpeta la decide el workspace por tipo; el argumento pedido
+    # no influye y un connect devuelve la subcarpeta real del mapeo.
+    pedir(proc, peticion(1, p.CONECTAR, pid=4321))
+
+    def asignar(id_, plc, bloque, tipo, formato, **extra):
+        return pedir(proc, peticion(id_, p.VCI_ASIGNAR, plc=plc, bloque=bloque,
+                                    tipo_objeto=tipo, workspace="Workspace_1",
+                                    nombre_fichero=bloque, formato=formato, **extra))
+
+    bloque = asignar(2, "PLC_1", "FB1", "bloque", "SimaticML",
+                     carpeta_relativa="otra\\inventada")
+    assert bloque["data"]["api"] == "export"
+    assert bloque["data"]["carpeta_relativa"] == "Bloques de programa"
+    reconectar = asignar(3, "PLC_1", "FB1", "bloque", "SimaticML")
+    assert reconectar["data"]["api"] == "connect"
+    assert reconectar["data"]["estado"] == "Equal"
+    assert reconectar["data"]["carpeta_relativa"] == "Bloques de programa"
+
+    tabla = asignar(4, "PLC_1", "Variables", "tabla", "SimaticML")
+    assert tabla["data"]["api"] == "export"
+    assert tabla["data"]["carpeta_relativa"] == "Variables PLC"
+    reconectar_tabla = asignar(5, "PLC_1", "Variables", "tabla", "SimaticML")
+    assert reconectar_tabla["data"]["api"] == "connect"
+    assert reconectar_tabla["data"]["carpeta_relativa"] == "Variables PLC"
+    # La tabla con grupo cae bajo Variables PLC\<grupo>.
+    tabla_grupo = asignar(6, "PLC_1", "Salidas", "tabla", "SimaticML")
+    assert tabla_grupo["data"]["carpeta_relativa"] == r"Variables PLC\Procesos"
+
+    udt = asignar(7, "PLC_1", "TipoMotor", "udt", "SimaticSD")
+    assert udt["data"]["api"] == "export"
+    assert udt["data"]["carpeta_relativa"] == "Tipos de datos PLC"
+    reconectar_udt = asignar(8, "PLC_1", "TipoMotor", "udt", "SimaticSD")
+    assert reconectar_udt["data"]["api"] == "connect"
+    assert reconectar_udt["data"]["carpeta_relativa"] == "Tipos de datos PLC"
+    udt_grupo = asignar(9, "PLC_1", "TipoBomba", "udt", "SimaticSD")
+    assert udt_grupo["data"]["carpeta_relativa"] == r"Tipos de datos PLC\Procesos"
+
+    # vci_sincronizar de los tres tipos deja el estado en Equal.
+    for id_, bloque, tipo, modo in (
+            (10, "FB1", "bloque", "proyecto_a_workspace"),
+            (11, "Variables", "tabla", "workspace_a_proyecto"),
+            (12, "TipoMotor", "udt", "proyecto_a_workspace")):
+        sinc = pedir(proc, peticion(id_, p.VCI_SINCRONIZAR, plc="PLC_1",
+                                    bloque=bloque, tipo_objeto=tipo, modo=modo))
+        assert sinc["ok"] is True, sinc
+        assert sinc["data"]["estado"] == "Equal"
+
+    # Desasignar borra el mapeo; el siguiente asignar vuelve a export.
+    des = pedir(proc, peticion(13, p.VCI_DESASIGNAR, plc="PLC_1", bloque="FB1"))
+    assert des["ok"] is True and des["data"]["desasignado"] is True
+    mapeos = pedir(proc, peticion(14, p.VCI_LISTAR_MAPEOS,
+                                  workspace="Workspace_1"))["data"]["mapeos"]
+    assert all(m["objeto"] != "FB1" for m in mapeos)
+    reasignar = asignar(15, "PLC_1", "FB1", "bloque", "SimaticML")
+    assert reasignar["data"]["api"] == "export"
+    assert reasignar["data"]["carpeta_relativa"] == "Bloques de programa"
+
+    # Formato no soportado y tipo_objeto inválido: parametros_invalidos.
+    formato_malo = asignar(16, "PLC_1", "DB1", "bloque", "XML")
+    assert formato_malo["ok"] is False
+    assert formato_malo["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    tipo_malo = asignar(17, "PLC_1", "FB1", "otro", "SimaticML")
+    assert tipo_malo["ok"] is False
+    assert tipo_malo["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+
+
+def test_vci_homonimo_entre_plcs(proc):
+    # OB1 existe en PLC_1 y en PLC_2: asignar en PLC_1 no debe
+    # sincronizar el de PLC_2 (desambiguacion por PLC).
+    pedir(proc, peticion(1, p.CONECTAR, pid=4321))
+    asignar = pedir(proc, peticion(2, p.VCI_ASIGNAR, plc="PLC_1", bloque="OB1",
+                                   workspace="Workspace_1",
+                                   nombre_fichero="OB1", formato="SimaticML"))
+    assert asignar["ok"] is True and asignar["data"]["api"] == "export"
+    ajeno = pedir(proc, peticion(3, p.VCI_SINCRONIZAR, plc="PLC_2", bloque="OB1",
+                                 modo="proyecto_a_workspace"))
+    assert ajeno["ok"] is False
+    assert ajeno["error"]["tipo"] == p.BLOQUE_NO_ENCONTRADO
+    propio = pedir(proc, peticion(4, p.VCI_SINCRONIZAR, plc="PLC_1", bloque="OB1",
+                                  modo="proyecto_a_workspace"))
+    assert propio["ok"] is True and propio["data"]["estado"] == "Equal"
+    asignar2 = pedir(proc, peticion(5, p.VCI_ASIGNAR, plc="PLC_2", bloque="OB1",
+                                    workspace="Workspace_1",
+                                    nombre_fichero="OB1", formato="SimaticML"))
+    assert asignar2["ok"] is True and asignar2["data"]["api"] == "export"
+    # Cada homónimo conecta su propio mapeo, no el del otro PLC.
+    for id_, plc in ((6, "PLC_1"), (7, "PLC_2")):
+        reconectar = pedir(proc, peticion(id_, p.VCI_ASIGNAR, plc=plc, bloque="OB1",
+                                          workspace="Workspace_1",
+                                          nombre_fichero="OB1", formato="SimaticML"))
+        assert reconectar["ok"] is True, reconectar
+        assert reconectar["data"]["api"] == "connect"
+        assert reconectar["data"]["carpeta_relativa"] == "Bloques de programa"
+    # Desasignar el de PLC_1 no borra el de PLC_2.
+    pedir(proc, peticion(8, p.VCI_DESASIGNAR, plc="PLC_1", bloque="OB1"))
+    queda = pedir(proc, peticion(9, p.VCI_ASIGNAR, plc="PLC_2", bloque="OB1",
+                                 workspace="Workspace_1",
+                                 nombre_fichero="OB1", formato="SimaticML"))
+    assert queda["data"]["api"] == "connect"
+
+
+def test_vci_duplicado_en_otro_workspace_y_carpeta_invalida(proc):
+    pedir(proc, peticion(1, p.CONECTAR, pid=4321))
+    asignar = pedir(proc, peticion(2, p.VCI_ASIGNAR, plc="PLC_1", bloque="FB1",
+                                   workspace="Workspace_1",
+                                   nombre_fichero="FB1", formato="SimaticML"))
+    assert asignar["ok"] is True and asignar["data"]["api"] == "export"
+    duplicado = pedir(proc, peticion(3, p.VCI_ASIGNAR, plc="PLC_1", bloque="FB1",
+                                     workspace="ZC_PLANTILLAS",
+                                     nombre_fichero="FB1", formato="SimaticML"))
+    assert duplicado["ok"] is False
+    assert duplicado["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    assert "Files are already mapped." in duplicado["error"]["mensaje"]
+    invalida = pedir(proc, peticion(4, p.VCI_ASIGNAR, plc="PLC_1", bloque="DB1",
+                                    workspace="Workspace_1",
+                                    carpeta_relativa=r"..\fuera",
+                                    nombre_fichero="DB1", formato="SimaticML"))
+    assert invalida["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+
+
+def _worker_directo():
+    import argparse
+
+    from demo_app.fake_worker import FakeWorker
+    args = argparse.Namespace(journal=None, permitir_escritura=True,
+                              permitir_crear=False, linea_invalida=False,
+                              morir_despues=False, simular_fallo_silencioso=False)
+    worker = FakeWorker(args)
+    worker.conectado_pid = 4321
+    return worker
+
+
+def test_vci_asignar_unequal_sincroniza_y_falta_fichero_exporta():
+    worker = _worker_directo()
+    base = {"plc": "PLC_1", "bloque": "FB1", "workspace": "Workspace_1",
+            "nombre_fichero": "FB1", "formato": "SimaticML"}
+    assert worker.op_vci_asignar(base)["api"] == "export"
+    mapeo = worker.workspaces[0]["mapeos"][0]
+    mapeo["estado"] = "Unequal"
+    resultado = worker.op_vci_asignar(base)
+    assert resultado["api"] == "synchronize"
+    assert resultado["estado"] == "Equal"
+    assert resultado["carpeta_relativa"] == "Bloques de programa"
+    assert mapeo["estado"] == "Equal"
+    mapeo["estado"] = "WorkspaceFileMissing"
+    resultado2 = worker.op_vci_asignar(base)
+    assert resultado2["api"] == "export"
+    assert resultado2["estado"] == "Equal"
+    assert resultado2["carpeta_relativa"] == "Bloques de programa"
+    assert worker.workspaces[0]["mapeos"][0]["estado"] == "Equal"
+
+
+def test_insertar_copia_maestra(proc):
+    pedir(proc, peticion(1, p.CONECTAR, pid=4321))
+    # FB_PLANTILLA es un bloque: destino por defecto "bloque".
+    insertar = pedir(proc, peticion(2, p.INSERTAR_COPIA_MAESTRA, plc="PLC_1",
+                                    biblioteca="proyecto", copia="FB_PLANTILLA",
+                                    grupo="", modo="rename"))
+    assert insertar["ok"] is True
+    assert insertar["data"]["nombre"] == "FB_PLANTILLA"
+    assert insertar["data"]["destino"] == "bloque"
+    assert isinstance(insertar["data"]["numero"], int)
+    bloques = pedir(proc, peticion(3, p.LISTAR_BLOQUES, plc="PLC_1"))["data"]["bloques"]
+    assert any(b["nombre"] == "FB_PLANTILLA" for b in bloques)
+    # SCADA_PROF es un dispositivo (DeviceImpl): en destino bloque debe
+    # fallar con parametros_invalidos, no con la excepcion cruda de Openness.
+    bloque_malo = pedir(proc, peticion(4, p.INSERTAR_COPIA_MAESTRA, plc="PLC_1",
+                                       biblioteca="proyecto", copia="SCADA_PROF",
+                                       grupo="", modo="rename"))
+    assert bloque_malo["ok"] is False
+    assert bloque_malo["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    assert "Siemens.Engineering.HW.DeviceImpl" in bloque_malo["error"]["mensaje"]
+    assert "dispositivo" in bloque_malo["error"]["mensaje"]
+    # ...y con destino dispositivo (sin plc) inserta.
+    dispositivo = pedir(proc, peticion(5, p.INSERTAR_COPIA_MAESTRA,
+                                       biblioteca="proyecto", copia="SCADA_PROF",
+                                       destino="dispositivo",
+                                       modo="throw_if_exists"))
+    assert dispositivo["ok"] is True, dispositivo
+    assert dispositivo["data"]["destino"] == "dispositivo"
+    assert dispositivo["data"]["nombre"] == "SCADA_PROF"
+    # CreateFrom(MasterCopy) de hardware no admite MasterCopyMode, pero
+    # 'rename' se acepta: inserta y, sin 'nombre', TIA da un nombre
+    # automatico ante el conflicto (SCADA_PROF_1).
+    modo_hw = pedir(proc, peticion(6, p.INSERTAR_COPIA_MAESTRA,
+                                   biblioteca="proyecto", copia="SCADA_PROF",
+                                   destino="dispositivo", modo="rename"))
+    assert modo_hw["ok"] is True, modo_hw
+    assert modo_hw["data"]["nombre"] == "SCADA_PROF_1"
+    # Con 'nombre' explicito (rename tras CreateFrom) devuelve el nuevo.
+    con_nombre = pedir(proc, peticion(11, p.INSERTAR_COPIA_MAESTRA,
+                                      biblioteca="proyecto", copia="SCADA_PROF",
+                                      destino="dispositivo", modo="rename",
+                                      nombre="PRUEBA_SCADA_01"))
+    assert con_nombre["ok"] is True, con_nombre
+    assert con_nombre["data"]["nombre"] == "PRUEBA_SCADA_01"
+    # Repetir el mismo nombre: duplicado tipado, no error_interno.
+    duplicado = pedir(proc, peticion(12, p.INSERTAR_COPIA_MAESTRA,
+                                     biblioteca="proyecto", copia="SCADA_PROF",
+                                     destino="dispositivo", modo="rename",
+                                     nombre="PRUEBA_SCADA_01"))
+    assert duplicado["ok"] is False
+    assert duplicado["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    assert "PRUEBA_SCADA_01" in duplicado["error"]["mensaje"]
+    # 'replace' en hardware sigue sin aplicar (sin sobrecarga con modo).
+    replace_hw = pedir(proc, peticion(13, p.INSERTAR_COPIA_MAESTRA,
+                                      biblioteca="proyecto", copia="SCADA_PROF",
+                                      destino="dispositivo", modo="replace"))
+    assert replace_hw["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    # 'nombre' en destino bloque: devuelve y registra el nombre pedido.
+    bloque_nombre = pedir(proc, peticion(14, p.INSERTAR_COPIA_MAESTRA,
+                                         plc="PLC_1", biblioteca="proyecto",
+                                         copia="FB_PLANTILLA", grupo="",
+                                         modo="rename", nombre="FB_RENOMBRADO"))
+    assert bloque_nombre["ok"] is True, bloque_nombre
+    assert bloque_nombre["data"]["nombre"] == "FB_RENOMBRADO"
+    bloques2 = pedir(proc, peticion(15, p.LISTAR_BLOQUES, plc="PLC_1"))["data"]["bloques"]
+    assert any(b["nombre"] == "FB_RENOMBRADO" for b in bloques2)
+    inexistente = pedir(proc, peticion(7, p.INSERTAR_COPIA_MAESTRA, plc="PLC_1",
+                                       biblioteca="proyecto", copia="NO_HAY",
+                                       grupo="", modo="rename"))
+    assert inexistente["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    modo_malo = pedir(proc, peticion(8, p.INSERTAR_COPIA_MAESTRA, plc="PLC_1",
+                                     biblioteca="proyecto", copia="FB_PLANTILLA",
+                                     grupo="", modo="otro"))
+    assert modo_malo["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    destino_malo = pedir(proc, peticion(9, p.INSERTAR_COPIA_MAESTRA, plc="PLC_1",
+                                        biblioteca="proyecto", copia="FB_PLANTILLA",
+                                        grupo="", modo="rename", destino="otro"))
+    assert destino_malo["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    # Bloque con destino udt: tipo incompatible.
+    udt_malo = pedir(proc, peticion(10, p.INSERTAR_COPIA_MAESTRA, plc="PLC_1",
+                                    biblioteca="proyecto", copia="FB_PLANTILLA",
+                                    grupo="", modo="rename", destino="udt"))
+    assert udt_malo["error"]["tipo"] == p.PARAMETROS_INVALIDOS
+    assert "PlcBlock" in udt_malo["error"]["mensaje"]
+
+
+def test_escrituras_vci_prohibidas_sin_flag():
+    with lanzar() as proc:
+        pedir(proc, peticion(1, p.CONECTAR, pid=4321))
+        for op, args in [
+            (p.VCI_ASIGNAR, {"plc": "PLC_1", "bloque": "FB1", "workspace": "Workspace_1",
+                             "carpeta_relativa": "bloques", "nombre_fichero": "FB1",
+                             "formato": "SimaticML"}),
+            (p.VCI_SINCRONIZAR, {"plc": "PLC_1", "bloque": "FB1",
+                                  "modo": "proyecto_a_workspace"}),
+            (p.VCI_DESASIGNAR, {"plc": "PLC_1", "bloque": "FB1"}),
+            (p.INSERTAR_COPIA_MAESTRA, {"plc": "PLC_1", "biblioteca": "proyecto",
+                                         "copia": "SCADA_PROF", "grupo": "",
+                                         "modo": "rename"}),
+        ]:
+            respuesta = pedir(proc, peticion(2, op, **args))
+            assert respuesta["ok"] is False, op
+            assert respuesta["error"]["tipo"] == p.ESCRITURA_NO_PERMITIDA, op
+
+
 def test_linea_malformada_no_mata_el_worker(proc):
     assert proc.stdin is not None and proc.stdout is not None
     proc.stdin.write("esto no es json\n")
@@ -342,3 +937,21 @@ def test_operacion_desconocida(proc):
     respuesta = pedir(proc, peticion(1, "borrar_todo"))
     assert respuesta["ok"] is False
     assert respuesta["error"]["tipo"] == p.OPERACION_DESCONOCIDA
+
+
+def test_bom_utf8_inicial_no_rompe_la_primera_peticion(proc):
+    # Mismo criterio que worker/Program.cs (QuitarBomInicial): el BOM
+    # UTF-8 (EF BB BF) al inicio de la primera línea no debe dar
+    # mensaje_invalido; la segunda línea, sin BOM, tampoco. Una línea
+    # que tras quitar el BOM queda en blanco se ignora sin respuesta.
+    assert proc.stdin is not None and proc.stdout is not None
+    proc.stdin.write("\ufeff" + json.dumps(peticion(1, p.PING)) + "\n")
+    proc.stdin.flush()
+    primera = json.loads(proc.stdout.readline())
+    assert primera["ok"] is True and primera["id"] == 1
+    proc.stdin.write("\ufeff\n")
+    proc.stdin.flush()
+    proc.stdin.write(json.dumps(peticion(2, p.PING)) + "\n")
+    proc.stdin.flush()
+    segunda = json.loads(proc.stdout.readline())
+    assert segunda["ok"] is True and segunda["id"] == 2

@@ -47,7 +47,7 @@ read_if: Antes de explorar el repo o buscar un fichero.
   - `test_protocolo.py` — Serialización y tipos de error.
   - `test_cliente.py` — Timeout, muerte del worker, cierre.
   - `test_fake_worker.py` — Comportamiento del fake y su contrato de errores.
-  - `test_contrato.py` — Casos C1..C15 contra el fake; ata los tipos de error
+  - `test_contrato.py` — Casos C1..C28 contra el fake; ata los tipos de error
     a `worker/Protocolo.cs`.
 
 ### `worker/` — Worker C# Openness V21 (net48, estilo SDK)
@@ -72,9 +72,14 @@ read_if: Antes de explorar el repo o buscar un fichero.
 - `Operaciones/ContextoTia.cs` — Portal, conexión, `LiberarPortal` /
   `LiberarTodo`.
 - `Operaciones/LecturaOperaciones.cs` — ping, portales, conectar,
-  proyecto_info, listados, exportar_bloque, dormir.
+  proyecto_info, listados, exportar_bloque, dormir, `escanear_bloques`,
+  `escanear_tablas_tags`, `escanear_tipos_usuario`, lecturas VCI
+  (`vci_listar_workspaces`, `vci_listar_mapeos`, `vci_formatos`,
+  `listar_copias_maestras`, `abrir_biblioteca`).
 - `Operaciones/EscrituraOperaciones.cs` — Transacciones, cambiar_propiedad
-  (Name/Number, SetAttribute + rollback), crear_proyecto (portal headless).
+  (Name/Number, SetAttribute + rollback), crear_proyecto (portal headless),
+  escrituras VCI (`vci_asignar`, `vci_sincronizar`, `vci_desasignar`,
+  `insertar_copia_maestra`).
 - `ref/Siemens.Engineering.Base.dll`, `ref/Siemens.Engineering.Step7.dll` —
   DLLs de compilación V21 (21.0.0.0) del proyecto MIT tia-portal-mcp;
   versionadas: son la base de la compilación en Linux.
@@ -89,8 +94,8 @@ read_if: Antes de explorar el repo o buscar un fichero.
 
 ### `docs/` — Contratos y verificación
 
-- `PROTOCOLO.md` — Fuente única del protocolo: mensajes, 15 operaciones,
-  esquema de errores, casos de contrato C1..C15.
+- `PROTOCOLO.md` — Fuente única del protocolo: mensajes, 28 operaciones,
+  esquema de errores, casos de contrato C1..C28.
 - `PRUEBAS_WINDOWS.md` — Checklist de pruebas en Windows con TIA V21.
 - `RESULTADOS.md` — Plantilla EN BLANCO para anotar resultados.
 - `NO_VERIFICADO.md` — Lista honesta de lo no verificado en Linux.

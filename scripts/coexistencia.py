@@ -25,8 +25,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
-from demo_app import protocolo as p  # noqa: E402
-from demo_app.cliente import Cliente  # noqa: E402
+from demo_app import protocolo as p
+from demo_app.cliente import Cliente
 
 # Nombres plausibles del módulo de la rueda; si ninguno existe, degradar.
 MODULOS_RUEDA = ("siemens_tia_scripting", "tia_scripting", "siemens_tia")
@@ -128,10 +128,9 @@ def main() -> int:
             print("Lado worker (una escritura segura, con rollback):")
             ok_iniciar = reportar(cliente, p.TRANSACCION_INICIAR,
                                   {"texto": "coexistencia"})
-            if ok_iniciar:
-                # Escritura reversible: iniciar + revertir no deja cambio.
-                if not reportar(cliente, p.TRANSACCION_REVERTIR):
-                    fallos.append("transaccion_revertir")
+            # Escritura reversible: iniciar + revertir no deja cambio.
+            if ok_iniciar and not reportar(cliente, p.TRANSACCION_REVERTIR):
+                fallos.append("transaccion_revertir")
         elif args.permitir_escritura:
             print("AVISO: sin PLC disponible, la escritura de coexistencia se omite.")
 

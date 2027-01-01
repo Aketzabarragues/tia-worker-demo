@@ -30,8 +30,11 @@ Repo publicado: https://github.com/Aketzabarragues/tia-worker-demo.git
   `NO_VERIFICADO.md` (lista honesta de lo no verificado).
 - `scripts/`: `build_windows.ps1` (por defecto compila contra las
   referencias de `worker/ref/` sin TIA, con aviso explícito; con
-  `-ContraTiaReal` detecta TIA y compila contra la API real) y
-  `coexistencia.py` (prueba opcional con `siemens_tia_scripting`).
+  `-ContraTiaReal` detecta TIA y compila contra la API real),
+  `benchmark_escaneo.py` (compara el escaneo del worker con
+  `zc-automation-suite`; la parte de la suite se omite si no está
+  `siemens_tia_scripting`) y `coexistencia.py` (prueba opcional con
+  `siemens_tia_scripting`).
 - Preparar Windows SIN SDK de .NET (máquina destino con solo Python
   instalable): `scripts/preparar_windows.ps1` lo hace todo junto en
   `dist\demo\` (`demo.exe` + `fake_worker.exe` vía PyInstaller +
@@ -54,6 +57,10 @@ Repo publicado: https://github.com/Aketzabarragues/tia-worker-demo.git
   comportamiento de TIA; la lista honesta es `docs/NO_VERIFICADO.md`.
 - Escrituras (`--permitir-escritura`, `--permitir-crear`) exclusivamente
   contra un proyecto de prueba COPIADO, nunca producción.
+- Nunca preguntar un atributo de Openness sin comprobar antes que el objeto
+  lo declara: la excepción cuesta ~0,56 s en V21. El patrón está en
+  `.operator-shared/guides/rendimiento-openness-v21.md` (junto con el resto
+  de costes medidos y la plantilla de sonda).
 
 ## Qué es compartido y qué es privado
 

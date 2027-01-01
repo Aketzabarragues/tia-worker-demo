@@ -11,6 +11,7 @@ Uso: python3 -m demo_app.fake_worker [--journal RUTA] [--permitir-escritura]
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
 import json
 import os
@@ -35,12 +36,51 @@ _BLOQUES_INICIALES: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
+# Tablas de tags simuladas: mismo DTO que la suite (tablas.py:16-36,
+# {"nombre", "ruta"}; ruta vacía en la raíz del PLC).
+_TABLAS_INICIALES: dict[str, list[dict[str, Any]]] = {
+    "PLC_1": [
+        {"nombre": "Variables", "ruta": ""},
+        {"nombre": "Entradas", "ruta": ""},
+        {"nombre": "Salidas", "ruta": "Procesos"},
+    ],
+    "PLC_2": [
+        {"nombre": "Variables", "ruta": ""},
+    ],
+}
+
+# UDT simulados: mismo DTO que la suite (bloques.py:164-195, _dto :373-390):
+# tipo "UDT", numero None y extended con las cinco claves.
+_TIPOS_INICIALES: dict[str, list[dict[str, Any]]] = {
+    "PLC_1": [
+        {"nombre": "TipoMotor", "numero": None, "tipo": "UDT", "ruta": "",
+         "extended": {"title": "TipoMotor", "author": "Demo", "version": "1.0",
+                      "programming_language": None, "memory_layout": None}},
+        {"nombre": "TipoBomba", "numero": None, "tipo": "UDT", "ruta": "Procesos",
+         "extended": {"title": "TipoBomba", "author": "Demo", "version": "1.0",
+                      "programming_language": None, "memory_layout": None}},
+    ],
+    "PLC_2": [],
+}
+
 # PLCs simulados con su posición en los grupos de dispositivos: mismo contrato
 # que el worker C# (nombre, grupo del padre directo y ruta de grupos; sin
 # grupo → None y lista vacía).
 _PLCS_INICIALES: list[dict[str, Any]] = [
     {"nombre": "PLC_1", "grupo": None, "ruta": []},
     {"nombre": "PLC_2", "grupo": "GrupoPrueba", "ruta": ["GrupoPrueba"]},
+]
+
+# Dispositivos simulados (Project.Devices del worker real): nombre por la
+# propiedad CLR, tipo = nombre completo del tipo CLR (p. ej. DeviceImpl) y
+# numero_items = recuento de DeviceItems directos.
+_DISPOSITIVOS_INICIALES: list[dict[str, Any]] = [
+    {"nombre": "PLC_1", "tipo": "Siemens.Engineering.HW.DeviceImpl",
+     "numero_items": 2},
+    {"nombre": "PLC_2", "tipo": "Siemens.Engineering.HW.DeviceImpl",
+     "numero_items": 1},
+    {"nombre": "SCADA_PROF", "tipo": "Siemens.Engineering.HW.DeviceImpl",
+     "numero_items": 3},
 ]
 
 # Propiedades que el simulador deja escribir: whitelist verificada en zc
@@ -55,6 +95,160 @@ PROPIEDADES_ESCRITIBLES = {"Name", "Number"}
 # worker falso guarda los bloques con claves de protocolo (nombre/numero) y
 # traduce Name/Number a ellas.
 _ATRIBUTOS_A_CLAVES = {"Name": "nombre", "Number": "numero"}
+
+# Workspaces simulados (mismo contrato que el worker real): cada uno lleva
+# sus mapeos (asignaciones VCI) para que objetos_mapeados sea el recuento
+# vivo de MappedObjects, igual que Workspace.MappedObjects.Count.
+_WORKSPACES_INICIALES: list[dict[str, Any]] = [
+    {"nombre": "Workspace_1", "root": r"Z:\Compartida VM\\", "idioma": "en-US",
+     "ruta_biblioteca_global": None, "mapeos": []},
+    {"nombre": "ZC_PLANTILLAS", "root": r"\\192.168.0.131\produccion\\",
+     "idioma": "es-ES", "ruta_biblioteca_global": None, "mapeos": []},
+]
+
+# Formatos soportados por un bloque en V21 (verificado en la sonda).
+_FORMATOS_BLOQUE = ["SimaticML", "SimaticSD"]
+
+# Copias maestras de la biblioteca del proyecto (la real visible en la
+# máquina: carpeta SCADA, copia SCADA_PROF). 'tipo'/'contenido' replican
+# MasterCopy.ContentDescriptions (ContentName + ContentType.FullName,
+# Base.xml): SCADA_PROF es un dispositivo (Siemens.Engineering.HW.
+# DeviceImpl, verificado por sonda contra TIA V21 real), NO un bloque;
+# FB_PLANTILLA y GLOBAL_FB1 son bloques.
+_COPIAS_PROYECTO: list[dict[str, Any]] = [
+    {"nombre": "SCADA_PROF", "autor": "Demo", "carpeta": "SCADA",
+     "tipo": "Siemens.Engineering.HW.DeviceImpl",
+     "contenido": [{"nombre": "SCADA_PROF",
+                    "tipo": "Siemens.Engineering.HW.DeviceImpl"}]},
+    {"nombre": "FB_PLANTILLA", "autor": "Demo", "carpeta": "",
+     "tipo": "Siemens.Engineering.SW.Blocks.PlcBlock",
+     "contenido": [{"nombre": "FB_PLANTILLA",
+                    "tipo": "Siemens.Engineering.SW.Blocks.PlcBlock"}]},
+]
+
+# Rutas de biblioteca global que el fake considera existentes aunque no
+# haya fichero en disco (rutas ficticias de los tests: C20 y la comparativa
+# fake vs real). El worker real usa File.Exists (OperacionBase.AbrirGlobal);
+# el fake acepta ademas cualquier ruta que exista de verdad en disco.
+_RUTAS_GLOBALES_SIMULADAS = frozenset({
+    r"c:\librerias\global.al21",
+    r"c:\librerias\global.zal21",
+    r"c:\zc_estandar\alimentacion\zc_estandar_alimentacion-v0.0.1"
+    r"\hmi\zc_estandar_alimentacion-0.0.1.zal21",
+    # Biblioteca global real de PLC que TIA tiene YA ABIERTA en esta
+    # maquina: el fake la simula como ya abierta (sin reabrirla).
+    r"c:\zc_proyectos\libreria\zc_estandar_alimentacion-0.0.1"
+    r"\zc_estandar_alimentacion-0.0.1.al21",
+})
+
+# Ruta de la biblioteca global YA ABIERTA por TIA en esta maquina
+# (GetGlobalLibraryInfos/IsOpen, Base.xml:80094/80279): el worker real
+# usa la instancia viva solo para lectura y no la cierra. El fake la
+# reconoce y devuelve su copia maestra real (SCADA_PROF, autor ABH,
+# carpeta SCADA, dispositivo) en vez de parametros_invalidos.
+_RUTA_GLOBAL_YA_ABIERTA = (
+    r"C:\ZC_Proyectos\Libreria\ZC_ESTANDAR_ALIMENTACION-0.0.1"
+    r"\ZC_ESTANDAR_ALIMENTACION-0.0.1.al21")
+_COPIAS_GLOBAL_YA_ABIERTA: list[dict[str, Any]] = [
+    {"nombre": "SCADA_PROF", "autor": "ABH", "carpeta": "SCADA",
+     "tipo": "Siemens.Engineering.HW.DeviceImpl",
+     "contenido": [{"nombre": "SCADA_PROF",
+                    "tipo": "Siemens.Engineering.HW.DeviceImpl"}]},
+]
+
+
+def _es_global_ya_abierta(ruta: str) -> bool:
+    """True si la ruta es la global ya abierta por TIA (insensible a
+    mayusculas y separadores, como FileInfo.FullName en el worker real)."""
+    return (ruta.replace("/", "\\").lower()
+            == _RUTA_GLOBAL_YA_ABIERTA.replace("/", "\\").lower())
+
+# Biblioteca global simulada para una ruta .al21 o .zal21 existente
+# (comprimida: el real la abre con Retrieve, Base.xml:80122): una copia.
+_COPIAS_GLOBALES: list[dict[str, Any]] = [
+    {"nombre": "GLOBAL_FB1", "autor": "Demo", "carpeta": "",
+     "tipo": "Siemens.Engineering.SW.Blocks.PlcBlock",
+     "contenido": [{"nombre": "GLOBAL_FB1",
+                    "tipo": "Siemens.Engineering.SW.Blocks.PlcBlock"}]},
+]
+
+# Destinos de insertar_copia_maestra y que tipo de ContentType acepta
+# cada uno (espejo de OperacionBase.DestinoDeTipo / EscrituraOperaciones).
+DESTINOS_COPIA = (
+    "bloque", "udt", "tabla_tags", "tag", "constante", "documento",
+    "fuente_externa", "dispositivo", "item_dispositivo",
+    "grupo_dispositivos", "subred",
+)
+DESTINOS_HARDWARE = ("dispositivo", "item_dispositivo",
+                     "grupo_dispositivos", "subred")
+_ACEPTA_DESTINO = {
+    "bloque": "copias de bloque (PlcBlockComposition.CreateFrom)",
+    "udt": "copias de tipo/UDT (PlcTypeComposition.CreateFrom)",
+    "tabla_tags": "copias de tabla de tags (PlcTagTableComposition.CreateFrom)",
+    "tag": "copias de tag (PlcTagComposition.CreateFrom)",
+    "constante": "copias de constante de usuario (PlcUserConstantComposition.CreateFrom)",
+    "documento": "copias de documento (PlcDocumentComposition.CreateFrom)",
+    "fuente_externa": "copias de fuente externa (PlcExternalSourceComposition.CreateFrom)",
+    "dispositivo": "copias de dispositivo (DeviceComposition.CreateFrom)",
+    "item_dispositivo": "copias de item de dispositivo (DeviceItemComposition.CreateFrom)",
+    "grupo_dispositivos": "copias de grupo de dispositivos (DeviceUserGroupComposition.CreateFrom)",
+    "subred": "copias de subred (SubnetComposition.CreateFrom)",
+}
+
+
+def destino_de_tipo(tipo: str | None) -> str | None:
+    """Mapea un ContentType.FullName al destino que lo acepta (o None)."""
+    if not tipo:
+        return None
+    if "DeviceUserGroup" in tipo:
+        return "grupo_dispositivos"
+    if "DeviceItem" in tipo:
+        return "item_dispositivo"
+    if "Subnet" in tipo:
+        return "subred"
+    if "PlcTagTable" in tipo:
+        return "tabla_tags"
+    if "PlcUserConstant" in tipo:
+        return "constante"
+    if "PlcTag" in tipo:
+        return "tag"
+    if "PlcDocument" in tipo:
+        return "documento"
+    if "PlcExternalSource" in tipo:
+        return "fuente_externa"
+    if "PlcType" in tipo or "PlcStruct" in tipo or ".Types." in tipo:
+        return "udt"
+    if ("PlcBlock" in tipo or "FunctionBlock" in tipo
+            or "ProgramBlock" in tipo or "DataBlock" in tipo
+            or "CodeBlock" in tipo or ".Blocks." in tipo):
+        return "bloque"
+    if "Device" in tipo:
+        return "dispositivo"
+    return None
+
+
+def validar_tipo_para_destino(copia: dict[str, Any], destino: str) -> None:
+    """Espejo de OperacionBase.ValidarTipoParaDestino: parametros_invalidos
+    honesto, sin dejar pasar la excepcion cruda de Openness."""
+    contenido = copia.get("contenido") or []
+    if not contenido:
+        raise ErrorFake(
+            p.PARAMETROS_INVALIDOS,
+            f"la copia maestra {copia['nombre']!r} no expone "
+            f"ContentDescriptions; no se puede validar su tipo contra el "
+            f"destino {destino!r} ({_ACEPTA_DESTINO[destino]})")
+    for entrada in contenido:
+        tipo_real = entrada.get("tipo")
+        if destino_de_tipo(tipo_real) != destino:
+            inferido = destino_de_tipo(tipo_real)
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                f"la copia maestra {copia['nombre']!r} es de tipo "
+                f"{tipo_real!r} (MasterCopyContentDescription.ContentType) "
+                f"y el destino {destino!r} solo acepta "
+                f"{_ACEPTA_DESTINO[destino]}"
+                + (f"; usa destino {inferido!r} para insertarla"
+                   if inferido else "; tipo de copia no reconocido"))
 
 
 class ErrorFake(Exception):
@@ -77,6 +271,8 @@ class FakeWorker:
         self.conectado_pid: int | None = None
         self.transaccion: dict[str, Any] | None = None
         self.bloques = copy.deepcopy(_BLOQUES_INICIALES)
+        self.tablas_tags = copy.deepcopy(_TABLAS_INICIALES)
+        self.tipos_usuario = copy.deepcopy(_TIPOS_INICIALES)
         self.portales = [
             {"pid": 4321, "proyecto": r"C:\Proyectos\PruebaCopiado\PruebaCopiado.ap21",
              "modo": "WithUserInterface"},
@@ -88,6 +284,12 @@ class FakeWorker:
             {"nombre": "LibreriaGlobal", "tipo": "global"},
             {"nombre": "PruebaCopiado", "tipo": "proyecto"},
         ]
+        self.workspaces = copy.deepcopy(_WORKSPACES_INICIALES)
+        self.copias_proyecto = copy.deepcopy(_COPIAS_PROYECTO)
+        # Simulacion de insertar_copia_maestra fuera de bloques: dispositivos
+        # y demas destinos no son bloques del PLC.
+        self.dispositivos: list[str] = []
+        self.otros_insertados: list[dict[str, Any]] = []
         self._handlers: dict[str, Callable[[dict[str, Any]], Any]] = {
             op: getattr(self, f"op_{op}") for op in p.TODAS_LAS_OPS
         }
@@ -181,11 +383,89 @@ class FakeWorker:
         self._exigir_conectado()
         return {"plcs": copy.deepcopy(_PLCS_INICIALES)}
 
+    def op_listar_dispositivos(self, _args: dict[str, Any]) -> dict[str, Any]:
+        self._exigir_conectado()
+        return {"dispositivos": copy.deepcopy(_DISPOSITIVOS_INICIALES)}
+
     def op_listar_bloques(self, args: dict[str, Any]) -> dict[str, Any]:
         plc = args["plc"]
         if not isinstance(plc, str):
             raise ErrorFake(p.PARAMETROS_INVALIDOS, "'plc' debe ser una cadena")
         return {"bloques": copy.deepcopy(self._plc(plc))}
+
+    def op_escanear_bloques(self, args: dict[str, Any]) -> dict[str, Any]:
+        # Mismo contrato que el worker C# (y que zc bloques.py:92, DTO
+        # :384-390): {"bloques": [...], "duracion_ms": <float>}, cada
+        # bloque con nombre/numero/tipo/ruta y extended{title, author,
+        # version, programming_language, memory_layout}. Se deriva de los
+        # bloques simulados vivos (self.bloques), igual que listar_bloques,
+        # para que un renombrado previo se refleje en el escaneo.
+        plc = args["plc"]
+        if not isinstance(plc, str):
+            raise ErrorFake(p.PARAMETROS_INVALIDOS, "'plc' debe ser una cadena")
+        inicio = time.perf_counter()
+        bloques = [self._dto_escanear(bloque) for bloque in self._plc(plc)]
+        return {"bloques": bloques, "duracion_ms": time.perf_counter() - inicio}
+
+    @staticmethod
+    def _dto_escanear(bloque: dict[str, Any]) -> dict[str, Any]:
+        # tipo: replica la deduccion de la suite (bloques.py:_tipo
+        # :519-552) con los datos que el simulador guarda: lenguaje DB ->
+        # DB; prefijo FB/OB/FC -> FB/OB/FC; lenguaje de codigo -> FC;
+        # si no, OTHER. No hay UDT en el simulador.
+        nombre = bloque["nombre"]
+        lenguaje = bloque["lenguaje"]
+        if lenguaje == "DB":
+            tipo = "DB"
+        elif nombre.upper().startswith("FB"):
+            tipo = "FB"
+        elif nombre.upper().startswith("OB"):
+            tipo = "OB"
+        elif nombre.upper().startswith("FC") or lenguaje in {
+            "SCL", "LAD", "FBD", "STL", "GRAPH", "CFC"
+        }:
+            tipo = "FC"
+        else:
+            tipo = "OTHER"
+        return {
+            "nombre": nombre,
+            "numero": bloque["numero"],
+            "tipo": tipo,
+            # El simulador no guarda jerarquia de grupos: los bloques
+            # estan en la raiz del PLC, como en el worker real.
+            "ruta": "",
+            "extended": {
+                "title": nombre,
+                "author": "Demo",
+                "version": "1.0",
+                "programming_language": lenguaje,
+                "memory_layout": "Optimized" if tipo in {"FB", "FC"} else "Standard",
+            },
+        }
+
+    def op_escanear_tablas_tags(self, args: dict[str, Any]) -> dict[str, Any]:
+        # Mismo contrato que el worker C# y la suite (tablas.py:16-36):
+        # {"tablas": [{"nombre", "ruta"}], "duracion_ms": <float>}. El
+        # tiempo se mide solo alrededor del bucle, como en la suite.
+        plc = args["plc"]
+        if not isinstance(plc, str):
+            raise ErrorFake(p.PARAMETROS_INVALIDOS, "'plc' debe ser una cadena")
+        self._plc(plc)  # exige conectado y PLC existente
+        inicio = time.perf_counter()
+        tablas = copy.deepcopy(self.tablas_tags.get(plc, []))
+        return {"tablas": tablas, "duracion_ms": (time.perf_counter() - inicio) * 1000}
+
+    def op_escanear_tipos_usuario(self, args: dict[str, Any]) -> dict[str, Any]:
+        # Mismo contrato que el worker C# y la suite (bloques.py:164-195,
+        # DTO _dto :373-390): {"tipos": [...], "duracion_ms": <float>},
+        # cada tipo con nombre, numero None, tipo "UDT", ruta y extended.
+        plc = args["plc"]
+        if not isinstance(plc, str):
+            raise ErrorFake(p.PARAMETROS_INVALIDOS, "'plc' debe ser una cadena")
+        self._plc(plc)  # exige conectado y PLC existente
+        inicio = time.perf_counter()
+        tipos = copy.deepcopy(self.tipos_usuario.get(plc, []))
+        return {"tipos": tipos, "duracion_ms": (time.perf_counter() - inicio) * 1000}
 
     def op_listar_atributos(self, args: dict[str, Any]) -> dict[str, Any]:
         plc = args["plc"]
@@ -231,9 +511,83 @@ class FakeWorker:
             f"<BloqueSimulado plc={plc!r} nombre={bloque!r} "
             f"numero={bloque_dict['numero']} lenguaje={bloque_dict['lenguaje']} />\n"
         )
-        with open(ruta, "w", encoding="utf-8") as fichero:
+        # newline="": en Windows el modo texto traduce \n a \r\n y el
+        # fichero pesaria 2 bytes mas que los bytes declarados.
+        with open(ruta, "w", encoding="utf-8", newline="") as fichero:
             fichero.write(contenido)
         return {"ruta": ruta, "bytes": len(contenido.encode("utf-8"))}
+
+    # --- VCI y copias maestras (lectura) ---
+
+    def op_vci_listar_workspaces(self, _args: dict[str, Any]) -> dict[str, Any]:
+        self._exigir_conectado()
+        return {"workspaces": [
+            {"nombre": ws["nombre"], "root": ws["root"], "idioma": ws["idioma"],
+             "ruta_biblioteca_global": ws["ruta_biblioteca_global"],
+             "objetos_mapeados": len(ws["mapeos"])}
+            for ws in self.workspaces
+        ]}
+
+    def op_vci_formatos(self, args: dict[str, Any]) -> dict[str, Any]:
+        plc, bloque = args["plc"], args["bloque"]
+        if not isinstance(plc, str) or not isinstance(bloque, str):
+            raise ErrorFake(p.PARAMETROS_INVALIDOS, "'plc' y 'bloque' deben ser cadenas")
+        self._bloque(plc, bloque)
+        return {"plc": plc, "bloque": bloque, "formatos": list(_FORMATOS_BLOQUE)}
+
+    @staticmethod
+    def _validar_ruta_global(ruta: object) -> None:
+        # Espejo de OperacionBase.AbrirGlobal: primero vacia, luego
+        # existencia (fichero real o ruta simulada) y al final la
+        # extension; .al21 extraida (Open) o .zal21 comprimida
+        # (Retrieve, Base.xml:80122). Mismos tipos y mensajes que el real.
+        if not isinstance(ruta, str) or not ruta.strip():
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                "'ruta' debe ser una ruta no vacia a una biblioteca .al21 o .zal21")
+        if ruta.lower() not in _RUTAS_GLOBALES_SIMULADAS and not os.path.isfile(ruta):
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                "no existe el fichero de biblioteca global: " + ruta)
+        if not ruta.lower().endswith((".al21", ".zal21")):
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                "'ruta' debe terminar en .al21 (extraida) o .zal21 "
+                "(comprimida/archivada): " + ruta)
+
+    def _copias_de_biblioteca(self, biblioteca: str) -> list[dict[str, Any]]:
+        if biblioteca == "proyecto":
+            return copy.deepcopy(self.copias_proyecto)
+        if isinstance(biblioteca, str) and biblioteca.startswith("global:"):
+            ruta = biblioteca[len("global:"):]
+            self._validar_ruta_global(ruta)
+            if _es_global_ya_abierta(ruta):
+                return copy.deepcopy(_COPIAS_GLOBAL_YA_ABIERTA)
+            return copy.deepcopy(_COPIAS_GLOBALES)
+        raise ErrorFake(
+            p.PARAMETROS_INVALIDOS,
+            "'biblioteca' debe ser 'proyecto' o 'global:<ruta .al21 o .zal21>'")
+
+    def op_listar_copias_maestras(self, args: dict[str, Any]) -> dict[str, Any]:
+        self._exigir_conectado()
+        biblioteca = args["biblioteca"]
+        if not isinstance(biblioteca, str):
+            raise ErrorFake(p.PARAMETROS_INVALIDOS, "'biblioteca' debe ser una cadena")
+        return {"biblioteca": biblioteca,
+                "copias_maestras": self._copias_de_biblioteca(biblioteca)}
+
+    def op_abrir_biblioteca(self, args: dict[str, Any]) -> dict[str, Any]:
+        self._exigir_conectado()
+        ruta = args["ruta"]
+        self._validar_ruta_global(ruta)
+        nombre = ruta.replace("\\", "/").rsplit("/", 1)[-1]
+        nombre = os.path.splitext(nombre)[0]
+        # La global ya abierta por TIA se usa tal cual (solo lectura):
+        # su copia maestra es SCADA_PROF, no la GLOBAL_FB1 simulada.
+        copias = _COPIAS_GLOBAL_YA_ABIERTA if _es_global_ya_abierta(ruta) \
+            else _COPIAS_GLOBALES
+        return {"nombre": nombre, "ruta": ruta,
+                "copias_maestras": len(copias)}
 
     def op_dormir(self, args: dict[str, Any]) -> dict[str, Any]:
         segundos = args["segundos"]
@@ -377,6 +731,334 @@ class FakeWorker:
         self._log(f"proyecto simulado creado en {destino}")
         return {"nombre": nombre, "ruta": destino}
 
+    # --- VCI y copias maestras (escritura) ---
+
+    def _workspace(self, nombre: str) -> dict[str, Any]:
+        for ws in self.workspaces:
+            if ws["nombre"] == nombre:
+                return ws
+        raise ErrorFake(p.PARAMETROS_INVALIDOS, f"no existe el workspace {nombre!r}")
+
+    _TIPOS_OBJETO_VCI = ("bloque", "tabla", "udt")
+
+    def _tipo_objeto(self, args: dict[str, Any]) -> str:
+        tipo = args.get("tipo_objeto", "bloque")
+        if tipo not in self._TIPOS_OBJETO_VCI:
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                "'tipo_objeto' debe ser 'bloque', 'tabla' o 'udt'")
+        return tipo
+
+    def _objeto_vci(self, plc: str, nombre: str, tipo_objeto: str) -> dict[str, Any]:
+        """Valida que el objeto existe en el PLC (bloque/tabla/UDT)."""
+        self._plc(plc)  # exige conectado y PLC existente
+        if tipo_objeto == "bloque":
+            return self._bloque(plc, nombre)
+        coleccion = (self.tablas_tags if tipo_objeto == "tabla"
+                     else self.tipos_usuario).get(plc, [])
+        for entrada in coleccion:
+            if entrada["nombre"] == nombre:
+                return entrada
+        etiqueta = "la tabla de tags" if tipo_objeto == "tabla" else "el UDT"
+        raise ErrorFake(p.BLOQUE_NO_ENCONTRADO,
+                        f"no existe {etiqueta} {nombre!r} en {plc!r}")
+
+    # Subcarpeta real que el workspace decide por tipo (verificado en vivo
+    # contra TIA V21, 2027-01-01): el argumento carpeta_relativa no influye.
+    # La ruta del objeto (grupo) se añade bajo la carpeta del tipo.
+    _SUBCARPETAS_POR_TIPO = {"bloque": "Bloques de programa",
+                             "tabla": "Variables PLC",
+                             "udt": "Tipos de datos PLC"}
+
+    @classmethod
+    def _subcarpeta_real(cls, tipo_objeto: str, objeto: dict[str, Any]) -> str:
+        base = cls._SUBCARPETAS_POR_TIPO[tipo_objeto]
+        ruta = objeto.get("ruta")
+        if ruta:
+            return base + "\\" + str(ruta).replace("/", "\\")
+        return base
+
+    @staticmethod
+    def _formatos_objeto(tipo_objeto: str) -> list[str]:
+        # workspace.vci.exportFormats.config: bloques y UDT -> SimaticSD;
+        # tablas de tags -> SimaticML. Los bloques aceptan ambos.
+        if tipo_objeto == "tabla":
+            return ["SimaticML"]
+        if tipo_objeto == "udt":
+            return ["SimaticSD"]
+        return list(_FORMATOS_BLOQUE)
+
+    def _buscar_mapeo(self, plc: str, nombre: str, tipo_objeto: str,
+                      workspace: dict[str, Any] | None = None
+                      ) -> tuple[dict[str, Any], dict[str, Any]] | None:
+        """(workspace, mapeo) si el objeto esta mapeado; None si no."""
+        candidatos = [workspace] if workspace is not None else self.workspaces
+        for ws in candidatos:
+            for mapeo in ws["mapeos"]:
+                if (mapeo["plc"] == plc and mapeo["bloque"] == nombre
+                        and mapeo.get("tipo_objeto", "bloque") == tipo_objeto):
+                    return ws, mapeo
+        return None
+
+    def _mapeo(self, plc: str, nombre: str,
+               tipo_objeto: str = "bloque"
+               ) -> tuple[dict[str, Any], dict[str, Any]]:
+        hallado = self._buscar_mapeo(plc, nombre, tipo_objeto)
+        if hallado is None:
+            raise ErrorFake(
+                p.BLOQUE_NO_ENCONTRADO,
+                f"el objeto {nombre!r} de {plc!r} no está asignado a ningún "
+                "workspace; ejecuta antes vci_asignar para asignarlo")
+        return hallado
+
+    def op_vci_listar_mapeos(self, args: dict[str, Any]) -> dict[str, Any]:
+        self._exigir_conectado()
+        workspace = args["workspace"]
+        if not isinstance(workspace, str) or not workspace.strip():
+            raise ErrorFake(p.PARAMETROS_INVALIDOS,
+                            "'workspace' debe ser una cadena no vacía")
+        ws = self._workspace(workspace)
+        return {"workspace": ws["nombre"], "mapeos": [
+            {"nombre_fichero": m["nombre_fichero"], "formato": m["formato"],
+             "directorio": m["directorio"], "estado": m["estado"],
+             "objeto": m["bloque"],
+             "tipo_objeto": m.get("tipo_objeto", "bloque")}
+            for m in ws["mapeos"]
+        ]}
+
+    def _exigir_root_accesible(self, ws: dict[str, Any]) -> None:
+        root = ws.get("root")
+        if not isinstance(root, str) or not root.strip():
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                f"el workspace {ws['nombre']!r} no tiene RootPath")
+        if root.startswith("\\\\"):
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                f"el RootPath del workspace {ws['nombre']!r} ({root}) no "
+                "existe en disco desde esta maquina: el workspace no es "
+                "accesible (p. ej. apunta a un UNC no montado); monta la "
+                "ruta o ejecuta en la red donde reside")
+
+    def op_vci_asignar(self, args: dict[str, Any]) -> dict[str, Any]:
+        self._exigir_escritura()
+        plc, nombre = args["plc"], args["bloque"]
+        workspace, fichero, formato = (
+            args["workspace"], args["nombre_fichero"], args["formato"])
+        tipo_objeto = self._tipo_objeto(args)
+        carpeta = args.get("carpeta_relativa", "")
+        if carpeta is None:
+            carpeta = ""
+        if not isinstance(carpeta, str):
+            raise ErrorFake(p.PARAMETROS_INVALIDOS,
+                            "'carpeta_relativa' debe ser una cadena")
+        for nombre_arg, valor in (("workspace", workspace),
+                                  ("nombre_fichero", fichero), ("formato", formato)):
+            if not isinstance(valor, str) or not valor.strip():
+                raise ErrorFake(p.PARAMETROS_INVALIDOS,
+                                f"'{nombre_arg}' debe ser una cadena no vacía")
+        if ".." in carpeta.replace("\\", "/").split("/"):
+            raise ErrorFake(p.PARAMETROS_INVALIDOS,
+                            f"'carpeta_relativa' no puede contener '..': {carpeta}")
+        objeto = self._objeto_vci(plc, nombre, tipo_objeto)
+        ws = self._workspace(workspace)
+        existente = self._buscar_mapeo(plc, nombre, tipo_objeto, workspace=ws)
+        if existente is not None:
+            _, mapeo = existente
+            if mapeo["estado"] == "Equal":
+                # Reconectar a la misma ruta, sin error "Files are already mapped.".
+                return {"plc": plc, "bloque": nombre, "tipo_objeto": tipo_objeto,
+                        "workspace": ws["nombre"],
+                        "archivo": mapeo["nombre_fichero"],
+                        "carpeta_relativa": mapeo["carpeta_relativa"],
+                        "api": "connect", "estado": "Equal"}
+            if mapeo["estado"] == "Unequal":
+                modo = args.get("modo", "workspace_a_proyecto")
+                if modo not in ("proyecto_a_workspace", "workspace_a_proyecto"):
+                    raise ErrorFake(
+                        p.PARAMETROS_INVALIDOS,
+                        "'modo' debe ser 'proyecto_a_workspace' o 'workspace_a_proyecto'")
+                mapeo["estado"] = "Equal"
+                return {"plc": plc, "bloque": nombre, "tipo_objeto": tipo_objeto,
+                        "workspace": ws["nombre"],
+                        "archivo": mapeo["nombre_fichero"],
+                        "carpeta_relativa": mapeo["carpeta_relativa"],
+                        "api": "synchronize", "estado": "Equal"}
+            # WorkspaceFileMissing (o desconocido): exportar de nuevo.
+            ws["mapeos"].remove(mapeo)
+        elif self._buscar_mapeo(plc, nombre, tipo_objeto) is not None:
+            # Mapeado en OTRO workspace: no se asigna a dos a la vez.
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                f"el objeto {plc!r}/{nombre!r} ya esta asignado a un "
+                "workspace (error literal de TIA: 'Files are already "
+                "mapped.'); desasigna primero con vci_desasignar")
+        self._exigir_root_accesible(ws)
+        if formato not in self._formatos_objeto(tipo_objeto):
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                f"el formato {formato!r} no es soportado por el objeto "
+                f"{plc!r}/{nombre!r}")
+        # El worker real exporta SIEMPRE con el RootPath exacto del
+        # workspace (TIA V21 rechaza cualquier DirectoryInfo de
+        # subcarpeta): 'carpeta' se valida pero no se pasa a la API; la
+        # subcarpeta la decide el workspace por tipo de objeto y la
+        # respuesta devuelve esa carpeta REAL (conservada en el mapeo
+        # para que un connect posterior devuelva la misma).
+        ruta = self._subcarpeta_real(tipo_objeto, objeto)
+        ws["mapeos"].append({"plc": plc, "bloque": nombre,
+                             "tipo_objeto": tipo_objeto,
+                             "carpeta_relativa": ruta,
+                             "directorio": ws["root"],
+                             "nombre_fichero": fichero, "formato": formato,
+                             "estado": "Equal"})
+        return {"plc": plc, "bloque": nombre, "tipo_objeto": tipo_objeto,
+                "workspace": ws["nombre"], "archivo": fichero,
+                "carpeta_relativa": ruta, "api": "export", "estado": "Equal"}
+
+    def op_vci_sincronizar(self, args: dict[str, Any]) -> dict[str, Any]:
+        self._exigir_escritura()
+        plc, nombre, modo = args["plc"], args["bloque"], args["modo"]
+        tipo_objeto = self._tipo_objeto(args)
+        if modo not in ("proyecto_a_workspace", "workspace_a_proyecto"):
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                "'modo' debe ser 'proyecto_a_workspace' o 'workspace_a_proyecto'")
+        self._objeto_vci(plc, nombre, tipo_objeto)
+        _, mapeo = self._mapeo(plc, nombre, tipo_objeto)
+        mapeo["estado"] = "Equal"
+        return {"plc": plc, "bloque": nombre, "tipo_objeto": tipo_objeto,
+                "modo": modo, "estado": "Equal"}
+
+    def op_vci_desasignar(self, args: dict[str, Any]) -> dict[str, Any]:
+        self._exigir_escritura()
+        plc, nombre = args["plc"], args["bloque"]
+        tipo_objeto = self._tipo_objeto(args)
+        self._objeto_vci(plc, nombre, tipo_objeto)
+        ws, mapeo = self._mapeo(plc, nombre, tipo_objeto)
+        ws["mapeos"].remove(mapeo)
+        return {"plc": plc, "bloque": nombre, "tipo_objeto": tipo_objeto,
+                "workspace": ws["nombre"], "desasignado": True}
+
+    def op_insertar_copia_maestra(self, args: dict[str, Any]) -> dict[str, Any]:
+        self._exigir_escritura()
+        biblioteca, copia, modo = args["biblioteca"], args["copia"], args["modo"]
+        destino = args.get("destino", "bloque")
+        plc = args.get("plc")
+        grupo = args.get("grupo", "")
+        # 'nombre' opcional: tras el CreateFrom el real renombra con
+        # SetAttribute("Name", nombre); el fake devuelve ese nombre.
+        nombre_pedido = args.get("nombre")
+        if nombre_pedido is not None:
+            if not isinstance(nombre_pedido, str) or not nombre_pedido.strip():
+                raise ErrorFake(
+                    p.PARAMETROS_INVALIDOS,
+                    "'nombre' debe ser una cadena no vacía")
+            nombre_pedido = nombre_pedido.strip()
+        if destino not in DESTINOS_COPIA:
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                f"'destino' debe ser uno de {DESTINOS_COPIA!r}")
+        if modo not in ("throw_if_exists", "rename", "replace"):
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                "'modo' debe ser 'throw_if_exists', 'rename' o 'replace'")
+        if not isinstance(grupo, str):
+            raise ErrorFake(p.PARAMETROS_INVALIDOS, "'grupo' debe ser una cadena")
+        es_hardware = destino in DESTINOS_HARDWARE
+        if es_hardware and modo == "replace":
+            # CreateFrom(MasterCopy) sin sobrecarga con MasterCopyMode.
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                f"el destino {destino!r} usa CreateFrom(MasterCopy) sin "
+                "sobrecarga con MasterCopyMode; 'replace' no aplica aqui: "
+                "usa 'throw_if_exists' o 'rename' (con 'nombre' opcional)")
+        if not es_hardware and (not isinstance(plc, str) or not plc):
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                f"'plc' es obligatorio para el destino {destino!r}")
+        if es_hardware:
+            self._exigir_conectado()
+        else:
+            self._plc(plc)  # exige conectado y PLC existente
+        copias = self._copias_de_biblioteca(biblioteca)
+        encontrada = next((c for c in copias if c["nombre"] == copia), None)
+        if encontrada is None:
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                f"no existe la copia maestra {copia!r} en {biblioteca!r}")
+        # Validacion de tipo ANTES de insertar (mismo contrato que el real).
+        validar_tipo_para_destino(encontrada, destino)
+        if destino == "bloque":
+            bloques = self._plc(plc)
+            nombres = {b["nombre"] for b in bloques}
+            if nombre_pedido is not None:
+                # SetAttribute("Name") del real falla si ya existe: tipado.
+                if nombre_pedido in nombres:
+                    raise ErrorFake(
+                        p.PARAMETROS_INVALIDOS,
+                        f"ya existe un objeto llamado {nombre_pedido!r} en "
+                        f"el destino 'bloque'; elige otro 'nombre'")
+                nombre = nombre_pedido
+            else:
+                nombre = copia
+                if nombre in nombres and modo == "throw_if_exists":
+                    raise ErrorFake(
+                        p.PARAMETROS_INVALIDOS,
+                        f"ya existe el bloque {nombre!r} en {plc!r} (throw_if_exists)")
+                if nombre in nombres and modo == "replace":
+                    bloques[:] = [b for b in bloques if b["nombre"] != nombre]
+                    nombres.discard(nombre)
+                if nombre in nombres:  # rename
+                    base, i = nombre, 1
+                    while nombre in nombres:
+                        i += 1
+                        nombre = f"{base}_{i}"
+            numero = max((b["numero"] for b in bloques), default=0) + 1
+            bloques.append({"nombre": nombre, "numero": numero, "lenguaje": "SCL"})
+            return {"plc": plc, "destino": destino, "nombre": nombre,
+                    "numero": numero, "grupo": grupo}
+        if destino in ("tag", "constante") and not grupo:
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                "'grupo' debe ser el nombre de la tabla de tags destino")
+        if destino == "item_dispositivo" and not grupo:
+            raise ErrorFake(
+                p.PARAMETROS_INVALIDOS,
+                "'grupo' debe ser el nombre del dispositivo destino de "
+                "un item_dispositivo")
+        if destino in ("dispositivo", "grupo_dispositivos", "subred"):
+            existentes = set(self.dispositivos)
+        else:
+            existentes = {o["nombre"] for o in self.otros_insertados
+                          if o["destino"] == destino and o["grupo"] == grupo}
+        if nombre_pedido is not None:
+            if nombre_pedido in existentes:
+                raise ErrorFake(
+                    p.PARAMETROS_INVALIDOS,
+                    f"ya existe un objeto llamado {nombre_pedido!r} en el "
+                    f"destino {destino!r}; elige otro 'nombre'")
+            nombre_final = nombre_pedido
+        elif es_hardware and copia in existentes:
+            # CreateFrom(MasterCopy) de HW no admite modo: TIA renombra
+            # con sufijo automatico ante un conflicto (SCADA_PROF_1).
+            i = 1
+            while f"{copia}_{i}" in existentes:
+                i += 1
+            nombre_final = f"{copia}_{i}"
+        else:
+            nombre_final = copia
+        if destino in ("dispositivo", "grupo_dispositivos", "subred"):
+            self.dispositivos.append(nombre_final)
+        else:
+            self.otros_insertados.append(
+                {"destino": destino, "nombre": nombre_final, "grupo": grupo})
+        resultado: dict[str, Any] = {"destino": destino, "nombre": nombre_final,
+                                     "grupo": grupo}
+        if plc:
+            resultado["plc"] = plc
+        return resultado
+
     # --- bucle principal ---
 
     def procesar_linea(self, linea: str) -> None:
@@ -428,6 +1110,11 @@ def main(argv: list[str] | None = None) -> int:
     args = _parsear_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
+    # Sin esto, en Windows sys.stdin decodifica con cp1252 y el BOM
+    # UTF-8 (EF BB BF) no llega como \ufeff sino como caracteres
+    # distintos; con utf-8 sí, y el strip del bucle lo quita.
+    with contextlib.suppress(AttributeError, ValueError):
+        sys.stdin.reconfigure(encoding="utf-8")
     worker = FakeWorker(args)
     signal.signal(signal.SIGTERM, worker._manejador_sigterm)
 
@@ -436,6 +1123,12 @@ def main(argv: list[str] | None = None) -> int:
         linea = sys.stdin.readline()
         if linea == "":  # EOF: el cliente cerró stdin
             break
+        # Mismo saneado que worker/Program.cs: quitar todos los U+FEFF
+        # iniciales (BOM UTF-8) de cada línea; una línea que tras eso
+        # queda en blanco se ignora sin respuesta (no es una petición).
+        linea = linea.lstrip("\ufeff")
+        if not linea.strip():
+            continue
         contador += 1
         if worker.morir_despues and contador == 1:
             os._exit(3)

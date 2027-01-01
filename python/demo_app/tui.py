@@ -35,7 +35,20 @@ MENU = """
  7. Aplicar cambio de propiedad con transacción (escribir)
  8. Prueba de tiempo máximo (dormir más que el límite)
  9. Reiniciar worker
- 10. Salir
+ 10. Escanear bloques (detalle)
+ 11. Listar workspaces VCI
+ 12. Ver formatos de un bloque (VCI)
+ 13. Listar copias maestras
+ 14. Abrir biblioteca global
+ 15. Asignar bloque a workspace (escribir)
+ 16. Sincronizar bloque (escribir)
+ 17. Desasignar bloque (escribir)
+ 18. Insertar copia maestra (escribir)
+ 19. Listar mapeos VCI de un workspace
+ 20. Escanear tablas de tags
+ 21. Escanear tipos de usuario (UDT)
+ 22. Listar dispositivos
+ 23. Salir
 """
 
 
@@ -125,9 +138,27 @@ def accion_listar_plcs(cliente: Cliente) -> None:
             print(f"  {plc.get('nombre')}: ruta = {ruta}")
 
 
+def accion_listar_dispositivos(cliente: Cliente) -> None:
+    respuesta = enviar_y_mostrar(cliente, p.LISTAR_DISPOSITIVOS)
+    if respuesta.ok:
+        for dispositivo in (respuesta.data or {}).get("dispositivos", []):
+            print(f"  {dispositivo.get('nombre')}: tipo={dispositivo.get('tipo')} "
+                  f"numero_items={dispositivo.get('numero_items')}")
+
+
 def accion_listar_bloques(cliente: Cliente) -> None:
     plc = pedir("Plc", "PLC_1")
     enviar_y_mostrar(cliente, p.LISTAR_BLOQUES, {"plc": plc})
+
+
+def accion_escanear_bloques(cliente: Cliente) -> None:
+    plc = pedir("Plc", "PLC_1")
+    respuesta = enviar_y_mostrar(cliente, p.ESCANEAR_BLOQUES, {"plc": plc})
+    if respuesta.ok:
+        for bloque in (respuesta.data or {}).get("bloques", []):
+            print(f"  {bloque.get('nombre')}: tipo={bloque.get('tipo')} "
+                  f"numero={bloque.get('numero')} ruta={bloque.get('ruta') or '(raíz)'}")
+        print(f"  duracion_ms: {(respuesta.data or {}).get('duracion_ms')}")
 
 
 def accion_listar_atributos(cliente: Cliente) -> None:
@@ -189,6 +220,126 @@ def accion_timeout(cliente: Cliente, timeout_default: float) -> None:
     enviar_y_mostrar(cliente, p.PING)
 
 
+def accion_vci_listar_workspaces(cliente: Cliente) -> None:
+    respuesta = enviar_y_mostrar(cliente, p.VCI_LISTAR_WORKSPACES)
+    if respuesta.ok:
+        for ws in (respuesta.data or {}).get("workspaces", []):
+            print(f"  {ws.get('nombre')}: root={ws.get('root')} "
+                  f"idioma={ws.get('idioma')} "
+                  f"objetos_mapeados={ws.get('objetos_mapeados')}")
+
+
+def accion_vci_formatos(cliente: Cliente) -> None:
+    plc = pedir("Plc", "PLC_1")
+    bloque = pedir("Bloque", "FB1")
+    enviar_y_mostrar(cliente, p.VCI_FORMATOS, {"plc": plc, "bloque": bloque})
+
+
+def accion_listar_copias_maestras(cliente: Cliente) -> None:
+    biblioteca = pedir("Biblioteca (proyecto o global:<ruta .al21>)", "proyecto")
+    enviar_y_mostrar(cliente, p.LISTAR_COPIAS_MAESTRAS, {"biblioteca": biblioteca})
+
+
+def accion_abrir_biblioteca(cliente: Cliente) -> None:
+    ruta = pedir("Ruta de la biblioteca .al21", r"C:\Librerias\Global.al21")
+    enviar_y_mostrar(cliente, p.ABRIR_BIBLIOTECA, {"ruta": ruta})
+
+
+def confirmar_copia() -> bool:
+    print(AVISO_ESCRITURAS)
+    return pedir("Seguro que el proyecto es una COPIA DE PRUEBA? (s/n)", "n").lower() == "s"
+
+
+def accion_vci_asignar(cliente: Cliente) -> None:
+    if not confirmar_copia():
+        print("Cancelado.")
+        return
+    plc = pedir("Plc", "PLC_1")
+    tipo_objeto = pedir("Tipo de objeto (bloque, tabla o udt)", "bloque")
+    bloque = pedir("Objeto", "FB1")
+    workspace = pedir("Workspace", "Workspace_1")
+    print("La carpeta relativa es la ruta REAL dentro del workspace "
+          "(subcarpetas anidadas permitidas); vacía = raíz del workspace.")
+    carpeta = pedir("Carpeta relativa (vacío = raíz)", "")
+    fichero = pedir("Nombre de fichero (sin extensión)", bloque)
+    formato = pedir("Formato (SimaticML o SimaticSD)", "SimaticML")
+    enviar_y_mostrar(cliente, p.VCI_ASIGNAR,
+                     {"plc": plc, "bloque": bloque, "tipo_objeto": tipo_objeto,
+                      "workspace": workspace, "nombre_fichero": fichero,
+                      "formato": formato, "carpeta_relativa": carpeta})
+
+
+def accion_vci_listar_mapeos(cliente: Cliente) -> None:
+    workspace = pedir("Workspace", "Workspace_1")
+    respuesta = enviar_y_mostrar(cliente, p.VCI_LISTAR_MAPEOS,
+                                 {"workspace": workspace})
+    if respuesta.ok:
+        for mapeo in (respuesta.data or {}).get("mapeos", []):
+            print(f"  {mapeo.get('nombre_fichero')}: formato={mapeo.get('formato')} "
+                  f"directorio={mapeo.get('directorio')} "
+                  f"estado={mapeo.get('estado')} objeto={mapeo.get('objeto')}")
+
+
+def accion_vci_sincronizar(cliente: Cliente) -> None:
+    if not confirmar_copia():
+        print("Cancelado.")
+        return
+    plc = pedir("Plc", "PLC_1")
+    tipo_objeto = pedir("Tipo de objeto (bloque, tabla o udt)", "bloque")
+    bloque = pedir("Objeto", "FB1")
+    modo = pedir("Modo (proyecto_a_workspace o workspace_a_proyecto)",
+                 "proyecto_a_workspace")
+    enviar_y_mostrar(cliente, p.VCI_SINCRONIZAR,
+                     {"plc": plc, "bloque": bloque, "tipo_objeto": tipo_objeto,
+                      "modo": modo})
+
+
+def accion_vci_desasignar(cliente: Cliente) -> None:
+    if not confirmar_copia():
+        print("Cancelado.")
+        return
+    plc = pedir("Plc", "PLC_1")
+    tipo_objeto = pedir("Tipo de objeto (bloque, tabla o udt)", "bloque")
+    bloque = pedir("Objeto", "FB1")
+    enviar_y_mostrar(cliente, p.VCI_DESASIGNAR,
+                     {"plc": plc, "bloque": bloque, "tipo_objeto": tipo_objeto})
+
+
+def accion_insertar_copia_maestra(cliente: Cliente) -> None:
+    if not confirmar_copia():
+        print("Cancelado.")
+        return
+    plc = pedir("Plc", "PLC_1")
+    biblioteca = pedir("Biblioteca (proyecto o global:<ruta .al21>)", "proyecto")
+    copia = pedir("Copia maestra", "SCADA_PROF")
+    grupo = pedir("Grupo (vacio = raiz)", "")
+    modo = pedir("Modo (throw_if_exists, rename o replace)", "rename")
+    enviar_y_mostrar(cliente, p.INSERTAR_COPIA_MAESTRA, {
+        "plc": plc, "biblioteca": biblioteca, "copia": copia,
+        "grupo": grupo, "modo": modo})
+
+
+def accion_escanear_tablas_tags(cliente: Cliente) -> None:
+    plc = pedir("Plc", "PLC_1")
+    respuesta = enviar_y_mostrar(cliente, p.ESCANEAR_TABLAS_TAGS, {"plc": plc})
+    if respuesta.ok:
+        tablas = (respuesta.data or {}).get("tablas", [])
+        for tabla in tablas:
+            print(f"  {tabla.get('nombre')}: ruta={tabla.get('ruta') or '(raíz)'}")
+        print(f"  {len(tablas)} tablas, duracion_ms: {(respuesta.data or {}).get('duracion_ms')}")
+
+
+def accion_escanear_tipos_usuario(cliente: Cliente) -> None:
+    plc = pedir("Plc", "PLC_1")
+    respuesta = enviar_y_mostrar(cliente, p.ESCANEAR_TIPOS_USUARIO, {"plc": plc})
+    if respuesta.ok:
+        tipos = (respuesta.data or {}).get("tipos", [])
+        for tipo in tipos:
+            print(f"  {tipo.get('nombre')}: tipo={tipo.get('tipo')} "
+                  f"numero={tipo.get('numero')} ruta={tipo.get('ruta') or '(raíz)'}")
+        print(f"  {len(tipos)} tipos, duracion_ms: {(respuesta.data or {}).get('duracion_ms')}")
+
+
 def accion_reiniciar(cliente: Cliente) -> None:
     cliente.reiniciar()
     print("Worker reiniciado.")
@@ -243,6 +394,32 @@ def main(argv: list[str] | None = None) -> int:
                 elif opcion == "9":
                     accion_reiniciar(cliente)
                 elif opcion == "10":
+                    accion_escanear_bloques(cliente)
+                elif opcion == "11":
+                    accion_vci_listar_workspaces(cliente)
+                elif opcion == "12":
+                    accion_vci_formatos(cliente)
+                elif opcion == "13":
+                    accion_listar_copias_maestras(cliente)
+                elif opcion == "14":
+                    accion_abrir_biblioteca(cliente)
+                elif opcion == "15":
+                    accion_vci_asignar(cliente)
+                elif opcion == "16":
+                    accion_vci_sincronizar(cliente)
+                elif opcion == "17":
+                    accion_vci_desasignar(cliente)
+                elif opcion == "18":
+                    accion_insertar_copia_maestra(cliente)
+                elif opcion == "19":
+                    accion_vci_listar_mapeos(cliente)
+                elif opcion == "20":
+                    accion_escanear_tablas_tags(cliente)
+                elif opcion == "21":
+                    accion_escanear_tipos_usuario(cliente)
+                elif opcion == "22":
+                    accion_listar_dispositivos(cliente)
+                elif opcion == "23":
                     break
                 else:
                     print("Opción no reconocida.")

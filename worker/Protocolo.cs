@@ -36,7 +36,9 @@ namespace TiaWorker
         public const string Conectar = "conectar";
         public const string ProyectoInfo = "proyecto_info";
         public const string ListarPlcs = "listar_plcs";
+        public const string ListarDispositivos = "listar_dispositivos";
         public const string ListarBloques = "listar_bloques";
+        public const string EscanearBloques = "escanear_bloques";
         public const string ListarAtributos = "listar_atributos";
         public const string ListarBibliotecas = "listar_bibliotecas";
         public const string ExportarBloque = "exportar_bloque";
@@ -46,6 +48,17 @@ namespace TiaWorker
         public const string TransaccionRevertir = "transaccion_revertir";
         public const string CambiarPropiedad = "cambiar_propiedad";
         public const string CrearProyecto = "crear_proyecto";
+        public const string VciListarWorkspaces = "vci_listar_workspaces";
+        public const string VciFormatos = "vci_formatos";
+        public const string ListarCopiasMaestras = "listar_copias_maestras";
+        public const string AbrirBiblioteca = "abrir_biblioteca";
+        public const string VciAsignar = "vci_asignar";
+        public const string VciListarMapeos = "vci_listar_mapeos";
+        public const string VciSincronizar = "vci_sincronizar";
+        public const string VciDesasignar = "vci_desasignar";
+        public const string InsertarCopiaMaestra = "insertar_copia_maestra";
+        public const string EscanearTablasTags = "escanear_tablas_tags";
+        public const string EscanearTiposUsuario = "escanear_tipos_usuario";
 
         public static readonly JsonSerializerSettings Opciones = new JsonSerializerSettings
         {
@@ -99,6 +112,27 @@ namespace TiaWorker
         public string TextoRequerido(string nombre)
         {
             JToken elemento = Obtener(nombre);
+            if (elemento.Type != JTokenType.String)
+            {
+                throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                    "el argumento '" + nombre + "' debe ser una cadena");
+            }
+            return elemento.Value<string>();
+        }
+
+        // Cadena opcional: si falta, devuelve 'porDefecto'; si esta,
+        // debe ser una cadena (null -> parametros_invalidos, como Obtener).
+        public string TextoOpcional(string nombre, string porDefecto)
+        {
+            if (Args == null || !Args.TryGetValue(nombre, out JToken elemento))
+            {
+                return porDefecto;
+            }
+            if (elemento == null || elemento.Type == JTokenType.Null)
+            {
+                throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
+                    "el argumento '" + nombre + "' no puede ser nulo");
+            }
             if (elemento.Type != JTokenType.String)
             {
                 throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,

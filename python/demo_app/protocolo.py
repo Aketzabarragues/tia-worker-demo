@@ -21,11 +21,19 @@ PORTALES = "portales"
 CONECTAR = "conectar"
 PROYECTO_INFO = "proyecto_info"
 LISTAR_PLCS = "listar_plcs"
+LISTAR_DISPOSITIVOS = "listar_dispositivos"
 LISTAR_BLOQUES = "listar_bloques"
+ESCANEAR_BLOQUES = "escanear_bloques"
 LISTAR_ATRIBUTOS = "listar_atributos"
 LISTAR_BIBLIOTECAS = "listar_bibliotecas"
 EXPORTAR_BLOQUE = "exportar_bloque"
 DORMIR = "dormir"
+VCI_LISTAR_WORKSPACES = "vci_listar_workspaces"
+VCI_FORMATOS = "vci_formatos"
+LISTAR_COPIAS_MAESTRAS = "listar_copias_maestras"
+ABRIR_BIBLIOTECA = "abrir_biblioteca"
+ESCANEAR_TABLAS_TAGS = "escanear_tablas_tags"
+ESCANEAR_TIPOS_USUARIO = "escanear_tipos_usuario"
 
 # --- Operaciones de escritura (solo con --permitir-escritura) ---
 TRANSACCION_INICIAR = "transaccion_iniciar"
@@ -33,6 +41,11 @@ TRANSACCION_CONFIRMAR = "transaccion_confirmar"
 TRANSACCION_REVERTIR = "transaccion_revertir"
 CAMBIAR_PROPIEDAD = "cambiar_propiedad"
 CREAR_PROYECTO = "crear_proyecto"
+VCI_ASIGNAR = "vci_asignar"
+VCI_LISTAR_MAPEOS = "vci_listar_mapeos"
+VCI_SINCRONIZAR = "vci_sincronizar"
+VCI_DESASIGNAR = "vci_desasignar"
+INSERTAR_COPIA_MAESTRA = "insertar_copia_maestra"
 
 OPS_LECTURA = (
     PING,
@@ -40,11 +53,20 @@ OPS_LECTURA = (
     CONECTAR,
     PROYECTO_INFO,
     LISTAR_PLCS,
+    LISTAR_DISPOSITIVOS,
     LISTAR_BLOQUES,
+    ESCANEAR_BLOQUES,
     LISTAR_ATRIBUTOS,
     LISTAR_BIBLIOTECAS,
     EXPORTAR_BLOQUE,
     DORMIR,
+    VCI_LISTAR_WORKSPACES,
+    VCI_FORMATOS,
+    VCI_LISTAR_MAPEOS,
+    LISTAR_COPIAS_MAESTRAS,
+    ABRIR_BIBLIOTECA,
+    ESCANEAR_TABLAS_TAGS,
+    ESCANEAR_TIPOS_USUARIO,
 )
 
 OPS_ESCRITURA = (
@@ -53,6 +75,10 @@ OPS_ESCRITURA = (
     TRANSACCION_REVERTIR,
     CAMBIAR_PROPIEDAD,
     CREAR_PROYECTO,
+    VCI_ASIGNAR,
+    VCI_SINCRONIZAR,
+    VCI_DESASIGNAR,
+    INSERTAR_COPIA_MAESTRA,
 )
 
 TODAS_LAS_OPS = OPS_LECTURA + OPS_ESCRITURA
@@ -64,7 +90,9 @@ ARGS_REQUERIDOS: dict[str, tuple[str, ...]] = {
     CONECTAR: ("pid",),
     PROYECTO_INFO: (),
     LISTAR_PLCS: (),
+    LISTAR_DISPOSITIVOS: (),
     LISTAR_BLOQUES: ("plc",),
+    ESCANEAR_BLOQUES: ("plc",),
     LISTAR_ATRIBUTOS: ("plc", "bloque"),
     LISTAR_BIBLIOTECAS: (),
     EXPORTAR_BLOQUE: ("plc", "bloque", "carpeta"),
@@ -74,6 +102,22 @@ ARGS_REQUERIDOS: dict[str, tuple[str, ...]] = {
     TRANSACCION_REVERTIR: (),
     CAMBIAR_PROPIEDAD: ("plc", "bloque", "propiedad", "valor"),
     CREAR_PROYECTO: ("carpeta", "nombre"),
+    VCI_LISTAR_WORKSPACES: (),
+    VCI_FORMATOS: ("plc", "bloque"),
+    LISTAR_COPIAS_MAESTRAS: ("biblioteca",),
+    ABRIR_BIBLIOTECA: ("ruta",),
+    ESCANEAR_TABLAS_TAGS: ("plc",),
+    ESCANEAR_TIPOS_USUARIO: ("plc",),
+    # carpeta_relativa y tipo_objeto opcionales: carpeta_relativa es la
+    # ruta relativa REAL dentro del workspace; tipo_objeto es "bloque"
+    # (por defecto), "tabla" o "udt" y 'bloque' es el nombre del objeto.
+    VCI_ASIGNAR: ("plc", "bloque", "workspace", "nombre_fichero", "formato"),
+    VCI_LISTAR_MAPEOS: ("workspace",),
+    VCI_SINCRONIZAR: ("plc", "bloque", "modo"),
+    VCI_DESASIGNAR: ("plc", "bloque"),
+    # plc/grupo/destino opcionales: 'destino' ausente = "bloque"; para
+    # destinos de hardware (dispositivo, ...) 'plc' no se exige.
+    INSERTAR_COPIA_MAESTRA: ("biblioteca", "copia", "modo"),
 }
 
 # Tipos de error del worker (los que devuelve el propio worker).

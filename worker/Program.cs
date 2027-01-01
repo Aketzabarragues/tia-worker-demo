@@ -114,6 +114,22 @@ namespace TiaWorker
             {
                 while ((linea = Console.In.ReadLine()) != null) // Program.cs:58
                 {
+                    // Saneado de transporte (no toca el orden de Main ni el
+                    // resolvedor): el StreamReader de Console.In no siempre
+                    // consume el BOM UTF-8 (EF BB BF) inicial, y Newtonsoft
+                    // lo rechaza como JSON mal formado. Se quitan TODOS los
+                    // U+FEFF iniciales de CADA línea, aquí y no en
+                    // Protocolo.DeserializarPeticion: el bucle es el único
+                    // punto de lectura y el que puede IGNORAR una línea que
+                    // tras el saneado queda vacía (sin respuesta), mientras
+                    // que DeserializarPeticion solo puede devolver
+                    // mensaje_invalido. Una línea en blanco tampoco responde:
+                    // no es una petición.
+                    linea = QuitarBomInicial(linea);
+                    if (string.IsNullOrWhiteSpace(linea))
+                    {
+                        continue;
+                    }
                     Respuesta respuesta = Procesar(linea, lecturas, escrituras);
                     Console.Out.WriteLine(Protocolo.SerializarRespuesta(respuesta)); // Program.cs:61
                     Console.Out.Flush(); // Program.cs:62
@@ -127,6 +143,18 @@ namespace TiaWorker
             contexto.LiberarTodo("stdin_cerrado");
             contexto.LiberarPortal(); // también al salir del bucle por fin de stdin
             return 0;
+        }
+
+        // Quita todos los U+FEFF iniciales de la línea (BOM UTF-8 que
+        // Console.In dejó dentro de la línea); el resto de la línea queda
+        // intacto.
+        private static string QuitarBomInicial(string linea)
+        {
+            while (linea.Length > 0 && linea[0] == '\uFEFF')
+            {
+                linea = linea.Substring(1);
+            }
+            return linea;
         }
 
         private static bool ArgsTiene(string[] args, string flag)
@@ -187,7 +215,9 @@ namespace TiaWorker
                 case Protocolo.Conectar: return lecturas.Conectar(peticion);
                 case Protocolo.ProyectoInfo: return lecturas.ProyectoInfo();
                 case Protocolo.ListarPlcs: return lecturas.ListarPlcs();
+                case Protocolo.ListarDispositivos: return lecturas.ListarDispositivos();
                 case Protocolo.ListarBloques: return lecturas.ListarBloques(peticion);
+                case Protocolo.EscanearBloques: return lecturas.EscanearBloques(peticion);
                 case Protocolo.ListarAtributos: return lecturas.ListarAtributos(peticion);
                 case Protocolo.ListarBibliotecas: return lecturas.ListarBibliotecas();
                 case Protocolo.ExportarBloque: return lecturas.ExportarBloque(peticion);
@@ -197,6 +227,17 @@ namespace TiaWorker
                 case Protocolo.TransaccionRevertir: return escrituras.TransaccionRevertir();
                 case Protocolo.CambiarPropiedad: return escrituras.CambiarPropiedad(peticion);
                 case Protocolo.CrearProyecto: return escrituras.CrearProyecto(peticion);
+                case Protocolo.VciListarWorkspaces: return lecturas.VciListarWorkspaces();
+                case Protocolo.VciFormatos: return lecturas.VciFormatos(peticion);
+                case Protocolo.ListarCopiasMaestras: return lecturas.ListarCopiasMaestras(peticion);
+                case Protocolo.AbrirBiblioteca: return lecturas.AbrirBiblioteca(peticion);
+                case Protocolo.VciAsignar: return escrituras.VciAsignar(peticion);
+                case Protocolo.VciListarMapeos: return lecturas.VciListarMapeos(peticion);
+                case Protocolo.VciSincronizar: return escrituras.VciSincronizar(peticion);
+                case Protocolo.VciDesasignar: return escrituras.VciDesasignar(peticion);
+                case Protocolo.InsertarCopiaMaestra: return escrituras.InsertarCopiaMaestra(peticion);
+                case Protocolo.EscanearTablasTags: return lecturas.EscanearTablasTags(peticion);
+                case Protocolo.EscanearTiposUsuario: return lecturas.EscanearTiposUsuario(peticion);
                 default:
                     throw new ErrorWorkerExcepcion(TiposError.OperacionDesconocida,
                         "operación desconocida: " + peticion.Op);
