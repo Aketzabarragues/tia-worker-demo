@@ -1,6 +1,8 @@
 # Artefactos generados en Linux (`linux-64`)
 
-Generados el 2026-12-25 en una máquina Linux x86-64: Python 3.13.5 +
+**Solo este fichero se versiona**: los binarios generados quedan en disco
+local y se regeneran con los scripts de `scripts/` (`.gitignore` los
+excluye). Generados el 2026-12-25 en una máquina Linux x86-64: Python 3.13.5 +
 PyInstaller 6.22.3 y SDK .NET 10.0.405 (`dotnet build worker -c Release`).
 NO se han ejecutado en Windows: ver `docs/NO_VERIFICADO.md`.
 
@@ -21,14 +23,19 @@ máquina Windows con TIA Portal V21:
 .\scripts\build_windows.ps1 -ContraTiaReal
 ```
 
-El exe NO es autónomo: necesita junto a sí las DLLs de runtime (por eso
-están aquí): `Newtonsoft.Json.dll` (MIT) y las `Siemens.Collaboration.
-Net.*` del resolvedor con sus dependencias `System.*.dll` (Royalty-free
-Siemens Software; NOTICE.md). Las DLLs de la API de Openness
-(`Siemens.Engineering.*`) NO están (Copy Local=false): sin TIA instalado
-el worker degrada con `resolvedor_no_disponible` / `tia_detectada=false`
-(comportamiento NO verificado en Windows). Ejecutarlo desde esta misma
-carpeta.
+El exe NO es autónomo: necesita junto a sí las DLLs de runtime:
+`Newtonsoft.Json.dll` (MIT) y, solo para `--resolver=siemens`, las
+`Siemens.Collaboration.Net.*` del resolvedor con sus dependencias
+`System.*.dll` (Royalty-free Siemens Software; NOTICE.md). **Las DLLs
+`Siemens.Collaboration.Net.*` y `System.*.dll` NO están en el repo**:
+se restauran desde el paquete NuGet
+`Siemens.Collaboration.Net.TiaPortal.Openness.Resolver` (ver NOTICE.md,
+"Qué necesita cada modo de resolvedor"). Con `--resolver=propio` el
+runtime carga `Siemens.Engineering.*` de la instalación de TIA. Las DLLs
+de la API de Openness (`Siemens.Engineering.*`) NO están (Copy Local=false):
+sin TIA instalado el worker degrada con `resolvedor_no_disponible` /
+`tia_detectada=false` (comportamiento NO verificado en Windows). Ejecutarlo
+desde esta misma carpeta.
 
 ## `demo` (TUI) y `fake_worker` (worker falso)
 

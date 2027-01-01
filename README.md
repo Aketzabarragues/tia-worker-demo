@@ -125,8 +125,9 @@ Qué hace, paso a paso:
    `worker/tools/README.md`, licencias en NOTICE.md):
    `worker/tools/roslyn_net472/csc.exe` corre en el .NET Framework 4.8 que
    ya trae Windows, sin instalar runtime alguno. Copia al lado del exe sus
-   DLLs de runtime (Newtonsoft.Json + resolvedor Siemens); las DLLs de la
-   API de Openness NO se copian (las resuelve TIA en runtime).
+   DLLs de runtime (Newtonsoft.Json + resolvedor Siemens, restauradas
+   desde NuGet; no se versionan en el repo); las DLLs de la API de
+   Openness NO se copian (las resuelve TIA en runtime).
 3. Copia `TiaWorker.exe` + DLLs a `dist\demo\` y verifica que no haya DLLs
    de la API de Openness (`Siemens.Engineering.*`) en dist.
 
@@ -158,8 +159,11 @@ es Linux); la línea de compilación con `csc` sí se verificó en Linux:
 
 ## Artefactos
 
-[`artefactos/linux-64/`](artefactos/linux-64/) contiene los binarios
-generados en esta máquina (Linux x86-64), con sus notas en `NOTAS.md`:
+[`artefactos/linux-64/`](artefactos/linux-64/) solo versiona `NOTAS.md`:
+los binarios generados en esta máquina (Linux x86-64) quedan en disco
+local y se regeneran con los scripts de `scripts/` (`.gitignore` los
+excluye; las DLLs `Siemens.Collaboration.Net.*` se restauran desde NuGet,
+ver `NOTICE.md`):
 
 - `TiaWorker.exe` + sus DLLs de runtime: el worker net48 compilado contra
   las referencias de `worker/ref/`. Se descarga y se usa en Windows, pero
@@ -202,8 +206,11 @@ ruff check .
   (`Siemens.Collaboration.Net.*`) sí van en el output: son dependencias de
   runtime de `--resolver=siemens`.
 - El modo `--resolver=siemens` usa la API real del paquete NuGet de Siemens
-  (descubierta y citada en `worker/ref/nuget/`), pero su `Initialize()` NO se
-  ha ejecutado nunca (sin Windows ni TIA aquí).
+  (descubierta y citada en `worker/ref/nuget/`); su `Initialize()` se
+  verificó en Windows el 2026-12-30 contra TIA V21 con ambos resolvedores
+  (ver `docs/RESULTADOS.md`). En runtime necesita junto al exe las DLLs
+  `Siemens.Collaboration.Net.*` restauradas desde NuGet; `--resolver=propio`
+  las carga de la instalación de TIA (ver `NOTICE.md`).
 - El protocolo y el cliente están verificados solo contra el worker falso.
 - Las escrituras (`--permitir-escritura`, `--permitir-crear`) deben usarse
   exclusivamente con un proyecto de prueba copiado.

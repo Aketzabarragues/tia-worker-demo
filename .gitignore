@@ -13,9 +13,11 @@ build/
 *.dll
 # Excepción: stubs de compilación versionados (atribución en NOTICE.md)
 !worker/ref/*.dll
-# Excepción: artefactos publicados (binarios generados en Linux; notas en
-# artefactos/linux-64/NOTAS.md)
-!artefactos/**
+# Artefactos generados en Linux: SOLO se versiona NOTAS.md. Los binarios
+# (demo, fake_worker, TiaWorker.exe y sus DLLs de runtime) quedan en disco
+# y se regeneran con scripts/; no se versionan (ver NOTICE.md).
+artefactos/**
+!artefactos/linux-64/NOTAS.md
 # Excepción: herramientas de compilación versionadas para Windows SIN SDK
 # (Roslyn net472 + reference assemblies net48; procedencia en
 # worker/tools/README.md, licencias en NOTICE.md)
