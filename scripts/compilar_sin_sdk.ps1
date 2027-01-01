@@ -180,6 +180,9 @@ if (-not $Newtonsoft) {
 }
 
 # --- 4) DLLs del resolvedor Siemens (referencia + runtime) ---
+# Son ensamblados PE .NET (cabecera MZ, no binarios Linux): copiarlos de
+# artefactos\linux-64 a worker\bin\Release\net48 es coherente; el exe los
+# carga como dependencias de runtime junto al .exe.
 $resolverNombres = @(
     "Siemens.Collaboration.Net.dll",
     "Siemens.Collaboration.Net.CoreExtensions.dll",
@@ -211,19 +214,22 @@ if (-not $dirResolver) {
 }
 Write-Host "DLLs del resolvedor: $dirResolver"
 
-# --- 5) Fuentes del worker (los 7 .cs del proyecto) ---
+# --- 5) Fuentes del worker: enumeracion robusta de TODOS los .cs ---
+# (antes era una lista manual de 7; la Fase 2 anadio 5 en Operaciones y
+# el exe fallaba con CS0246. Se enumeran worker\ y worker\Operaciones\
+# para que un fichero nuevo no vuelva a quedarse fuera.)
 $fuentes = @(
-    (Join-Path $raiz "worker\Program.cs"),
-    (Join-Path $raiz "worker\Protocolo.cs"),
-    (Join-Path $raiz "worker\Resolucion.cs"),
-    (Join-Path $raiz "worker\Operaciones\ContextoTia.cs"),
-    (Join-Path $raiz "worker\Operaciones\EscrituraOperaciones.cs"),
-    (Join-Path $raiz "worker\Operaciones\LecturaOperaciones.cs"),
-    (Join-Path $raiz "worker\Operaciones\OperacionBase.cs")
+    Get-ChildItem (Join-Path $raiz "worker") -Filter "*.cs" -File |
+        Sort-Object Name | ForEach-Object { $_.FullName }
+    Get-ChildItem (Join-Path $raiz "worker\Operaciones") -Filter "*.cs" -File |
+        Sort-Object Name | ForEach-Object { $_.FullName }
 )
+if ($fuentes.Count -eq 0) { Falta "no se encontro ningun .cs en worker\ ni worker\Operaciones (clone incompleto?)" }
 foreach ($fuente in $fuentes) {
     if (-not (Test-Path $fuente)) { Falta "falta la fuente $fuente (clone incompleto?)" }
 }
+Write-Host "Fuentes del worker ($($fuentes.Count) .cs):"
+foreach ($fuente in $fuentes) { Write-Host "  $fuente" }
 
 # --- 6) Compilar ---
 $dirSalida = Join-Path $raiz "worker\bin\Release\net48"

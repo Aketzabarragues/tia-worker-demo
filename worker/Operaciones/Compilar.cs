@@ -41,7 +41,8 @@ namespace TiaWorker.Operaciones
             ExigirResolvedor();
             string plc = peticion.TextoRequerido("plc");
             JToken nombresToken = peticion.ElementoRequerido("nombres");
-            if (nombresToken.Type != JTokenType.Array || nombresToken.Count == 0)
+            if (nombresToken.Type != JTokenType.Array ||
+                ((JArray)nombresToken).Count == 0) // JToken no tiene Count en net48
             {
                 throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
                     "Se requiere la lista de bloques a compilar. Para compilar todo el PLC, usa compilar_plc().");
@@ -50,7 +51,10 @@ namespace TiaWorker.Operaciones
             var porNombre = new Dictionary<string, PlcBlock>(StringComparer.Ordinal);
             foreach (PlcBlock bloque in BloquesDelPlc(software))
             {
-                porNombre.TryAdd(bloque.Name, bloque);
+                if (!porNombre.ContainsKey(bloque.Name)) // net48: sin TryAdd
+                {
+                    porNombre.Add(bloque.Name, bloque);
+                }
             }
             var compilados = new JArray();
             var sinCambios = new JArray();
@@ -82,8 +86,8 @@ namespace TiaWorker.Operaciones
                     var entrada = new JObject();
                     entrada["nombre"] = nombre;
                     entrada["tiene_errores"] = tieneErrores;
-                    entrada["mensajes"] = mensajes.Errores;
-                    entrada["avisos"] = mensajes.Avisos;
+                    entrada["mensajes"] = new JArray(mensajes.Errores);
+                    entrada["avisos"] = new JArray(mensajes.Avisos);
                     entrada["era_inconsistente"] = true;
                     compilados.Add(entrada);
                     if (tieneErrores)
@@ -102,7 +106,7 @@ namespace TiaWorker.Operaciones
                     entrada["error"] = exc.GetType().Name + ": " + exc.Message;
                     errores.Add(entrada);
                 }
-                EmitirProgreso(peticion, actual, nombresToken.Count, "compilar_bloques: " + nombre);
+                EmitirProgreso(peticion, actual, ((JArray)nombresToken).Count, "compilar_bloques: " + nombre);
             }
             var respuesta = new JObject();
             respuesta["compilados"] = compilados;

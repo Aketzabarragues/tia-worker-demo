@@ -145,10 +145,19 @@ namespace TiaWorker.Operaciones
             string origen, string carpetaDestino)
         {
             var ficheros = new List<string>();
+            // net48: Path.GetRelativePath no existe (.NET Core 3+).
+            string raiz = Path.GetFullPath(origen).TrimEnd(
+                Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             foreach (string fichero in Directory.GetFiles(origen, "*",
                 SearchOption.AllDirectories))
             {
-                ficheros.Add(Path.GetRelativePath(origen, fichero)
+                string completo = Path.GetFullPath(fichero);
+                string relativa = completo.StartsWith(raiz,
+                        StringComparison.OrdinalIgnoreCase)
+                    ? completo.Substring(raiz.Length)
+                    : completo;
+                ficheros.Add(relativa.TrimStart(
+                    Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
                     .Replace('\\', '/'));
             }
             ficheros.Sort(StringComparer.Ordinal);
@@ -290,7 +299,7 @@ namespace TiaWorker.Operaciones
             {
                 return null;
             }
-            if (token.Type != JTokenType.Array || token.Count == 0)
+            if (token.Type != JTokenType.Array || ((JArray)token).Count == 0) // JToken no tiene Count en net48
             {
                 throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
                     "Se requiere la lista de nombres a exportar: la lista esta vacia. " +

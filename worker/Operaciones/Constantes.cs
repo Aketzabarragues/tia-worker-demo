@@ -148,7 +148,7 @@ namespace TiaWorker.Operaciones
             return valor == null ? string.Empty : Convert.ToString(valor); // constantes.py:187
         }
 
-        private static void EscribirYVerificar(
+        private void EscribirYVerificar(
             object constante, string propiedad, object valor, string nombre, string tabla)
         {
             if (!(constante is IEngineeringObject ingenieria))

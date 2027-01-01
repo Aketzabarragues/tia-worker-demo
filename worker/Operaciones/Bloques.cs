@@ -36,13 +36,18 @@ namespace TiaWorker.Operaciones
             var porNombre = new Dictionary<string, BloqueConRuta>(StringComparer.Ordinal);
             foreach (BloqueConRuta entrada in BloquesConRutaDelPlc(software))
             {
-                porNombre.TryAdd(entrada.Bloque.Name, entrada);
+                // net48: Dictionary no tiene TryAdd (.NET Core 3+).
+                if (!porNombre.ContainsKey(entrada.Bloque.Name))
+                {
+                    porNombre.Add(entrada.Bloque.Name, entrada);
+                }
             }
             var bloques = new JArray();
             var fallos = new LecturaOperaciones.FallosDeAtributos();
-            int total = nombresToken.Count;
+            var nombres = (JArray)nombresToken; // JToken no tiene Count en net48
+            int total = nombres.Count;
             int actual = 0;
-            foreach (JToken elemento in nombresToken)
+            foreach (JToken elemento in nombres)
             {
                 ComprobarCancelacion();
                 actual++;
@@ -80,20 +85,20 @@ namespace TiaWorker.Operaciones
                     "el argumento 'cambios' debe ser un objeto");
             }
             var cambios = cambiosToken as JObject;
-            var desconocidas = new List<string>();
+            List<string> noEditables = new List<string>();
             foreach (JProperty propiedad in cambios.Properties())
             {
                 if (propiedad.Name != "Name" && propiedad.Name != "Number")
                 {
-                    desconocidas.Add(propiedad.Name);
+                    noEditables.Add(propiedad.Name);
                 }
             }
-            if (desconscidas.Count > 0)
+            if (noEditables.Count > 0)
             {
-                desconocidas.Sort(StringComparer.Ordinal);
+                noEditables.Sort(StringComparer.Ordinal);
                 throw new ErrorWorkerExcepcion(TiposError.ParametrosInvalidos,
                     "Propiedades de bloque no editables: [" +
-                    string.Join(", ", desconocidas.ToArray()) +
+                    string.Join(", ", noEditables.ToArray()) +
                     "]. Editables: ['Name', 'Number']."); // bloques.py:350-355
             }
             var aplicados = new JArray();
@@ -125,7 +130,8 @@ namespace TiaWorker.Operaciones
                     System.Collections.Generic.Dictionary<string, object>;
                 var entrada = new JObject();
                 entrada["propiedad"] = propiedad;
-                entrada["valor"] = resultado != null ? resultado["valor"] : valor;
+                entrada["valor"] = resultado != null
+                    ? JToken.FromObject(resultado["valor"]) : valor;
                 aplicados.Add(entrada);
                 if (propiedad == "Name")
                 {
