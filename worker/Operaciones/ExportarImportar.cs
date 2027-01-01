@@ -1,13 +1,21 @@
 // Operaciones de exportar/importar: exportar_bloques, exportar_tablas,
 // importar_bloques, importar_tablas. Replica zc_suite/tia_ops/exportar.py
-// e importar.py. La API de exportacion/importacion (Export con
-// export_format/keep_folder_structure, ImportBlocks/ImportPlcTags) no
-// esta en los stubs: se invoca por reflexion; si falta, api_no_verificada.
+// e importar.py. API REAL V21 (verificada en Siemens.Engineering.Step7.xml
+// / Base.xml):
+//   PlcBlock.ExportAsDocuments(DirectoryInfo, string) [Step7.xml:4696]
+//   PlcTagTable.Export(FileInfo, ExportOptions) [Step7.xml:13741]
+//   PlcBlockComposition.Import(FileInfo, ImportOptions) [Step7.xml:4927]
+//   PlcBlockComposition.ImportFromDocuments(DirectoryInfo, string,
+//     ImportDocumentOptions) [Step7.xml:4946]
+//   PlcTagTableComposition.Import(FileInfo, ImportOptions) [Step7.xml:13872]
+// NO existen en Openness export_format/keep_folder_structure/
+// target_folder_path: son extensiones del wrapper siemens_tia_scripting.
+// mantener_estructura se acepta y se ignora (documentado en PARIDAD.md).
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Reflection;
 using Newtonsoft.Json.Linq;
+using Siemens.Engineering;
 using Siemens.Engineering.SW;
 using Siemens.Engineering.SW.Blocks;
 using Siemens.Engineering.SW.Tags;
@@ -21,19 +29,23 @@ namespace TiaWorker.Operaciones
         }
 
         // Replica zc_suite/tia_ops/exportar.py:84 exportar_bloques.
-        // Formato SimaticSD; nombres null = todos; lista vacia -> error.
+        // ExportAsDocuments(DirectoryInfo, nombre) es lo mas parejo a la
+        // app: destino es un directorio y el nombre del documento lo da
+        // el llamador (Step7.xml:4696); produce .s7dcl/.s7res que se
+        // reimportan con ImportFromDocuments. nombres null = todos;
+        // lista vacia -> error con el literal de la app.
         public object ExportarBloques(Peticion peticion)
         {
             ExigirResolvedor();
             string plc = peticion.TextoRequerido("plc");
             string destino = peticion.TextoRequerido("destino");
-            bool mantener = peticion.ElementoRequerido("mantener_estructura")
-                .ToObject<bool>();
+            // mantener_estructura: aceptado por compatibilidad de protocolo;
+            // Openness no tiene keep_folder_structure: se ignora.
+            peticion.ElementoRequerido("mantener_estructura");
             PlcSoftware software = PlcRequerido(plc);
             PrepararDestino(destino);
             var filtro = FiltroDe(peticion);
             var nombres = new JArray();
-            var omitidos = new JArray();
             int total = ContarBloques(software, filtro);
             int actual = 0;
             foreach (BloqueConRuta entrada in BloquesConRutaDelPlc(software))
@@ -44,43 +56,45 @@ namespace TiaWorker.Operaciones
                     continue;
                 }
                 actual++;
-                ExportarObjeto(entrada.Bloque, destino, "SimaticSD", mantener);
-                nombres.Add(entrada.Bloque.Name);
-                EmitirProgreso(peticion, actual, total, "exportar_bloques: " + entrada.Bloque.Name);
-            }
-            if (filtro != null)
-            {
-                foreach (string nombre in filtro)
+                try
                 {
-                    if (!Contiene(nombres, nombre))
-                    {
-                        omitidos.Add(nombre);
-                    }
+                    entrada.Bloque.ExportAsDocuments(
+                        new DirectoryInfo(destino), entrada.Bloque.Name);
                 }
+                catch (Exception exc)
+                {
+                    // exportar.py:57-81: "No se pudo exportar el bloque ...".
+                    throw new ErrorWorkerExcepcion(TiposError.ErrorInterno,
+                        "No se pudo exportar el bloque '" + entrada.Bloque.Name +
+                        "'. " + exc.GetType().Name + ": " + exc.Message);
+                }
+                nombres.Add(entrada.Bloque.Name);
+                EmitirProgreso(peticion, actual, total,
+                    "exportar_bloques: " + entrada.Bloque.Name);
             }
             var respuesta = new JObject();
             respuesta["exportado_a"] = destino;
             respuesta["cantidad"] = nombres.Count;
             respuesta["nombres"] = nombres;
-            respuesta["omitidos"] = omitidos;
+            respuesta["omitidos"] = Omitidos(filtro, nombres);
             return respuesta;
         }
 
         // Replica zc_suite/tia_ops/exportar.py:150 exportar_tablas.
-        // SIN export_format (las tablas no lo aceptan) y mantener_estructura
-        // OBLIGATORIO: con False la transaccion muere al reimportar.
+        // PlcTagTable.Export va a FICHERO (Step7.xml:13741): cada tabla a
+        // un <nombre>.xml dentro del directorio destino, SIN export_format
+        // (las tablas no lo aceptan). mantener_estructura OBLIGATORIO en
+        // el protocolo; Openness no lo usa: se acepta e ignora.
         public object ExportarTablas(Peticion peticion)
         {
             ExigirResolvedor();
             string plc = peticion.TextoRequerido("plc");
             string destino = peticion.TextoRequerido("destino");
-            bool mantener = peticion.ElementoRequerido("mantener_estructura")
-                .ToObject<bool>();
+            peticion.ElementoRequerido("mantener_estructura");
             PlcSoftware software = PlcRequerido(plc);
             PrepararDestino(destino);
             var filtro = FiltroDe(peticion);
             var nombres = new JArray();
-            var omitidos = new JArray();
             int total = ContarTablas(software, filtro);
             int actual = 0;
             foreach (TablaConRuta entrada in TablasConRutaDelPlc(software))
@@ -91,31 +105,37 @@ namespace TiaWorker.Operaciones
                     continue;
                 }
                 actual++;
-                ExportarObjeto(entrada.Tabla, destino, null, mantener);
-                nombres.Add(entrada.Tabla.Name);
-                EmitirProgreso(peticion, actual, total, "exportar_tablas: " + entrada.Tabla.Name);
-            }
-            if (filtro != null)
-            {
-                foreach (string nombre in filtro)
+                try
                 {
-                    if (!Contiene(nombres, nombre))
-                    {
-                        omitidos.Add(nombre);
-                    }
+                    entrada.Tabla.Export(
+                        new FileInfo(Path.Combine(destino,
+                            entrada.Tabla.Name + ".xml")),
+                        ExportOptions.WithDefaults);
                 }
+                catch (Exception exc)
+                {
+                    throw new ErrorWorkerExcepcion(TiposError.ErrorInterno,
+                        "No se pudo exportar la tabla '" + entrada.Tabla.Name +
+                        "'. " + exc.GetType().Name + ": " + exc.Message);
+                }
+                nombres.Add(entrada.Tabla.Name);
+                EmitirProgreso(peticion, actual, total,
+                    "exportar_tablas: " + entrada.Tabla.Name);
             }
             var respuesta = new JObject();
             respuesta["exportado_a"] = destino;
             respuesta["cantidad"] = nombres.Count;
             respuesta["nombres"] = nombres;
-            respuesta["omitidos"] = omitidos;
+            respuesta["omitidos"] = Omitidos(filtro, nombres);
             return respuesta;
         }
 
         // Replica zc_suite/tia_ops/importar.py:31 importar_bloques.
-        // REGLA CRITICA: NO pasar target_folder_path si carpeta_destino
-        // esta vacia (rompe el match UPDATE de V21).
+        // REGLA CRITICA de la app: sin target_folder_path si la carpeta
+        // destino esta vacia. Openness no tiene overload con carpeta
+        // destino: se importa fichero a fichero (XML con Import,
+        // documentos .s7dcl con ImportFromDocuments) y carpeta_destino
+        // se acepta y se devuelve, sin pasarla a TIA (PARIDAD.md).
         public object ImportarBloques(Peticion peticion)
         {
             ExigirResolvedor();
@@ -124,7 +144,37 @@ namespace TiaWorker.Operaciones
             string carpetaDestino = peticion.TextoOpcional("carpeta_destino", string.Empty);
             PlcSoftware software = PlcRequerido(plc);
             PrepararOrigen(origen);
-            Importar(software, "ImportBlocks", origen, carpetaDestino);
+            try
+            {
+                foreach (string fichero in FicherosOrdenados(origen))
+                {
+                    ComprobarCancelacion();
+                    if (string.Equals(Path.GetExtension(fichero), ".xml",
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        software.BlockGroup.Blocks.Import(
+                            new FileInfo(fichero), ImportOptions.Override);
+                    }
+                    else if (string.Equals(Path.GetExtension(fichero), ".s7dcl",
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        software.BlockGroup.Blocks.ImportFromDocuments(
+                            new DirectoryInfo(Path.GetDirectoryName(fichero)),
+                            Path.GetFileNameWithoutExtension(fichero),
+                            ImportDocumentOptions.Override);
+                    }
+                }
+            }
+            catch (ErrorWorkerExcepcion)
+            {
+                throw;
+            }
+            catch (Exception exc)
+            {
+                throw new ErrorWorkerExcepcion(TiposError.ErrorInterno,
+                    "No se pudieron importar los bloques desde '" + origen +
+                    "': " + exc.GetType().Name + ": " + exc.Message);
+            }
             return ResultadoImportacion(origen, carpetaDestino);
         }
 
@@ -137,8 +187,38 @@ namespace TiaWorker.Operaciones
             string carpetaDestino = peticion.TextoOpcional("carpeta_destino", string.Empty);
             PlcSoftware software = PlcRequerido(plc);
             PrepararOrigen(origen);
-            Importar(software, "ImportPlcTags", origen, carpetaDestino);
+            try
+            {
+                foreach (string fichero in FicherosOrdenados(origen))
+                {
+                    ComprobarCancelacion();
+                    if (string.Equals(Path.GetExtension(fichero), ".xml",
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        software.TagTableGroup.TagTables.Import(
+                            new FileInfo(fichero), ImportOptions.Override);
+                    }
+                }
+            }
+            catch (ErrorWorkerExcepcion)
+            {
+                throw;
+            }
+            catch (Exception exc)
+            {
+                throw new ErrorWorkerExcepcion(TiposError.ErrorInterno,
+                    "No se pudieron importar las tablas desde '" + origen +
+                    "': " + exc.GetType().Name + ": " + exc.Message);
+            }
             return ResultadoImportacion(origen, carpetaDestino);
+        }
+
+        private static List<string> FicherosOrdenados(string origen)
+        {
+            var ficheros = new List<string>(Directory.GetFiles(origen, "*",
+                SearchOption.AllDirectories));
+            ficheros.Sort(StringComparer.Ordinal);
+            return ficheros;
         }
 
         private static Dictionary<string, object> ResultadoImportacion(
@@ -170,85 +250,27 @@ namespace TiaWorker.Operaciones
             };
         }
 
-        private static void Importar(PlcSoftware software, string metodo,
-            string origen, string carpetaDestino)
+        private static JArray Omitidos(HashSet<string> filtro, JArray nombres)
         {
-            MethodInfo objetivo = null;
-            foreach (MethodInfo candidato in software.GetType().GetMethods())
+            var omitidos = new JArray();
+            if (filtro == null)
             {
-                if (candidato.Name == metodo && candidato.GetParameters().Length >= 1)
+                return omitidos;
+            }
+            var pendientes = new List<string>();
+            foreach (string nombre in filtro)
+            {
+                if (!Contiene(nombres, nombre))
                 {
-                    objetivo = candidato;
-                    break;
+                    pendientes.Add(nombre);
                 }
             }
-            if (objetivo == null)
+            pendientes.Sort(StringComparer.Ordinal);
+            foreach (string nombre in pendientes)
             {
-                throw new ErrorWorkerExcepcion(TiposError.ApiNoVerificada,
-                    "PlcSoftware no expone '" + metodo + "' en esta API");
+                omitidos.Add(nombre);
             }
-            object[] argumentos = carpetaDestino.Length > 0
-                ? new object[] { new DirectoryInfo(origen), carpetaDestino }
-                : new object[] { new DirectoryInfo(origen) }; // sin target_folder_path
-            try
-            {
-                objetivo.Invoke(software, argumentos);
-            }
-            catch (TargetInvocationException exc)
-            {
-                throw new ErrorWorkerExcepcion(TiposError.ErrorInterno,
-                    "no se pudo importar desde '" + origen + "': " + exc.InnerException?.Message);
-            }
-        }
-
-        private static void ExportarObjeto(object objeto, string destino,
-            string formato, bool mantenerEstructura)
-        {
-            MethodInfo metodo = null;
-            foreach (MethodInfo candidato in objeto.GetType().GetMethods())
-            {
-                if (candidato.Name == "Export" && candidato.GetParameters().Length >= 1)
-                {
-                    metodo = candidato;
-                    break;
-                }
-            }
-            if (metodo == null)
-            {
-                throw new ErrorWorkerExcepcion(TiposError.ApiNoVerificada,
-                    objeto.GetType().Name + " no expone Export en esta API");
-            }
-            int parametros = metodo.GetParameters().Length;
-            object[] argumentos = formato == null
-                ? new object[] { new DirectoryInfo(destino), mantenerEstructura }
-                : new object[] { new DirectoryInfo(destino), formato, mantenerEstructura };
-            if (argumentos.Length != parametros)
-            {
-                argumentos = new object[] { new DirectoryInfo(destino) };
-            }
-            try
-            {
-                metodo.Invoke(objeto, argumentos);
-            }
-            catch (TargetInvocationException exc)
-            {
-                throw new ErrorWorkerExcepcion(TiposError.ErrorInterno,
-                    "no se pudo exportar '" + NombreDe(objeto) + "': " +
-                    exc.InnerException?.Message);
-            }
-        }
-
-        private static string NombreDe(object objeto)
-        {
-            try
-            {
-                return Convert.ToString(objeto.GetType().GetProperty("Name")
-                    ?.GetValue(objeto, null));
-            }
-            catch (Exception)
-            {
-                return objeto.GetType().Name;
-            }
+            return omitidos;
         }
 
         private static void PrepararDestino(string destino)

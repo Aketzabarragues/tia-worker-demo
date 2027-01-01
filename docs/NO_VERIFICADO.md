@@ -994,15 +994,16 @@ proyecto COPIA). Los verificados se marcan con fecha y como se
 verificaron; los pendientes NO se borran: se cambian a verificado al
 ejecutarse.
 
-- `exportar_bloques` — PENDIENTE (harness ya permite `--todos` /
-  ausencia de nombres = None; falta ejecutar contra la COPIA y
-  confirmar dialogos de Openness).
-- `exportar_tablas` — PENDIENTE (harness ya permite `--todos`;
-  falta ejecutar contra la COPIA).
-- `importar_bloques` — no ejecutado: motivo, escritura destructiva
-  contra un proyecto copia; verificar con `--pid <pid> importar_bloques <plc> <origen> [carpeta_destino]` y comprobar el match UPDATE de V21.
-- `importar_tablas` — no ejecutado: motivo, escritura destructiva
-  contra un proyecto copia; verificar con `--pid <pid> importar_tablas <plc> <origen> [carpeta_destino]`.
+- `exportar_bloques` — implementado con la API real
+  (`PlcBlock.ExportAsDocuments`), SIN ejecutar: falta ejecutar contra
+  la COPIA (harness ya permite `--todos`) y confirmar dialogos.
+- `exportar_tablas` — implementado con la API real
+  (`PlcTagTable.Export` a fichero .xml), SIN ejecutar.
+- `importar_bloques` — implementado con la API real
+  (`Blocks.Import` / `ImportFromDocuments`), SIN ejecutar: falta
+  comprobar el match UPDATE de V21 contra la COPIA.
+- `importar_tablas` — implementado con la API real
+  (`TagTables.Import`), SIN ejecutar.
 - `compilar_plc` — implementado con la API real (GetService<ICompilable>),
   SIN ejecutar: pendiente de ejecucion contra la COPIA y comprobar
   errores/avisos/resumen.

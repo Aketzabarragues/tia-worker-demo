@@ -29,11 +29,33 @@ la Fase 2; `CLIENTE` = solo en `tia_ops_worker` (validaciones puras).
 | `renombrar` | constantes.py:109 | `(portal, plc, tabla, nombre, nuevo_nombre)` | `{"nombre", "nuevo_nombre"}` | igual que cambiar_valor | NUEVO `renombrar_constante` (protocolo inequívoco) |
 | `compilar_plc` | compilar.py:111 | `(portal, plc)` | `{"tiene_errores": bool, "errores": [str], "avisos": [str], "resumen": str}` | `No se pudo compilar el software del PLC '{plc}': ...` | NUEVO `compilar_plc` (Compilar.cs; FUERA de transaccion) |
 | `compilar_bloques` | compilar.py:156 | `(portal, plc, nombres)` | `{"compilados": [{"nombre", "tiene_errores", "mensajes", "avisos", "era_inconsistente"}], "sin_cambios", "no_encontrados", "errores": [{"nombre", "error"}], "con_errores", "n_compilados_ok", "n_compilados_error", "n_sin_cambios", "n_no_encontrados", "n_errores"}` | lista vacia: `Se requiere la lista de bloques a compilar. Para compilar todo el PLC, usa compilar_plc().` | NUEVO `compilar_bloques` |
-| `exportar_bloques` | exportar.py:84 | `(portal, plc, destino, nombres=None, *, mantener_estructura=False, version_tia="")` | `{"exportado_a", "cantidad", "nombres", "omitidos"}` | `Se requiere el directorio destino.` / lista vacia: `Se requiere la lista de nombres a exportar: la lista esta vacia. Usa None para exportar todos.` | NUEVO `exportar_bloques` (SimaticSD) |
-| `exportar_tablas` | exportar.py:150 | `(portal, plc, destino, nombres=None, *, mantener_estructura)` | mismo shape | igual; `mantener_estructura` OBLIGATORIO (con False la transaccion muere al reimportar) | NUEVO `exportar_tablas` (sin export_format) |
-| `importar_bloques` | importar.py:31 | `(portal, plc, origen, carpeta_destino="")` | `{"importado_de", "carpeta_destino", "num_ficheros", "ficheros": [relativas con "/"]}` | `Se requiere la carpeta de origen.` / no existe / vacio | NUEVO `importar_bloques` (sin target_folder_path si carpeta_destino vacia) |
-| `importar_tablas` | importar.py:90 | `(portal, plc, origen, carpeta_destino="")` | mismo shape | igual | NUEVO `importar_tablas` |
+| `exportar_bloques` | exportar.py:84 | `(portal, plc, destino, nombres=None, *, mantener_estructura=False, version_tia="")` | `{"exportado_a", "cantidad", "nombres", "omitidos"}` | `Se requiere el directorio destino.` / lista vacia: `Se requiere la lista de nombres a exportar: la lista esta vacia. Usa None para exportar todos.` | NUEVO `exportar_bloques` (ExportAsDocuments, ver "Diferencias de exportacion/importacion") |
+| `exportar_tablas` | exportar.py:150 | `(portal, plc, destino, nombres=None, *, mantener_estructura)` | mismo shape | igual; `mantener_estructura` OBLIGATORIO (con False la transaccion muere al reimportar) | NUEVO `exportar_tablas` (PlcTagTable.Export a fichero .xml) |
+| `importar_bloques` | importar.py:31 | `(portal, plc, origen, carpeta_destino="")` | `{"importado_de", "carpeta_destino", "num_ficheros", "ficheros": [relativas con "/"]}` | `Se requiere la carpeta de origen.` / no existe / vacio | NUEVO `importar_bloques` (Blocks.Import / ImportFromDocuments; sin carpeta destino en Openness) |
+| `importar_tablas` | importar.py:90 | `(portal, plc, origen, carpeta_destino="")` | mismo shape | igual | NUEVO `importar_tablas` (TagTables.Import por fichero .xml) |
 | `leer_resultado` | compilar.py:57 | `(resultado)` | `{"estado", "errores", "avisos", "resumen", "legible"}` | — | interno: Compilar.LeerResultado |
+
+## Diferencias de exportacion/importacion: wrapper vs Openness directo
+
+El SimaticSD (.s7dcl/.s7res) del wrapper NO es una API de Openness:
+`export_format`, `keep_folder_structure` y `target_folder_path` no
+existen en los XML de V21. Equivalencias reales (verificadas en
+`Siemens.Engineering.Step7.xml` / `Base.xml`):
+
+| Wrapper (app) | Openness directo (worker) |
+|---|---|
+| `bloque.export(target_directory_path, export_format="SimaticSD", keep_folder_structure)` | `PlcBlock.ExportAsDocuments(DirectoryInfo, nombre)` (Step7.xml:4696): directorio + nombre, produce documentos .s7dcl/.s7res |
+| `tabla.export(target_directory_path, keep_folder_structure)` | `PlcTagTable.Export(FileInfo <nombre>.xml, ExportOptions.WithDefaults)` (Step7.xml:13741): fichero, no directorio |
+| `import_blocks(import_root_directory, target_folder_path)` | `PlcBlockComposition.Import(FileInfo, ImportOptions.Override)` (Step7.xml:4927) para .xml y `ImportFromDocuments(DirectoryInfo, nombre, ImportDocumentOptions.Override)` (Step7.xml:4946) para .s7dcl; sin overload de carpeta destino |
+| `import_plc_tags(import_root_directory, target_folder_path)` | `PlcTagTableComposition.Import(FileInfo, ImportOptions.Override)` (Step7.xml:13872) por fichero .xml |
+
+- `mantener_estructura` no es replicable: el worker lo acepta (el
+  protocolo lo exige) y no hace nada con el.
+- `carpeta_destino` se acepta y se devuelve en la respuesta, pero no
+  se pasa a TIA: Openness no tiene overload con carpeta destino; la
+  importacion es fichero a fichero con `Override` (match UPDATE).
+- El worker produce SimaticML (.xml) para tablas y documentos para
+  bloques; no hay parametro de formato en Openness.
 
 ## Compilar: wrapper vs Openness directo (V21)
 
