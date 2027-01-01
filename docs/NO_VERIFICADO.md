@@ -1005,11 +1005,12 @@ ejecutarse.
 - `importar_bloques` — VERIFICADO contra TIA V21 (COPIA): idempotente,
   re-escaneo identico (173 bloques). La estructura de grupos NO se
   preserva (ver `docs/PARIDAD.md`).
-- `importar_tablas` — PENDIENTE de re-verificar tras el fix: antes
-  fallaba con `ID="0"` ("already exists") al intentar crear en vez de
-  hacer UPDATE; ahora importa cada `.xml` de una en una con
-  `ImportOptions.Override` (Step7.xml:13872) y registra los fallos por
-  fichero en `fallos` sin abortar el resto.
+- `importar_tablas` — PENDIENTE de verificar: antes fallaba con
+  `ID="0"` ("already exists") al importar en la composicion raiz.
+  Ahora localiza por nombre la composicion `TagTables` del grupo
+  donde vive la tabla y importa ahi con `ImportOptions.Override`
+  (Step7.xml:13872, 14032, 14044), con `fallos` por fichero; no se
+  ha ejecutado contra TIA V21 todavia.
 - `compilar_plc` — implementado con la API real (GetService<ICompilable>),
   SIN ejecutar: pendiente de ejecucion contra la COPIA y comprobar
   errores/avisos/resumen.

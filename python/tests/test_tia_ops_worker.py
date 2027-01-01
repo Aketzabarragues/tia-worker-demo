@@ -28,6 +28,7 @@ from demo_app.tia_ops_worker import (
     exportar_bloques,
     exportar_tablas,
     importar_bloques,
+    importar_tablas,
     info_proyecto,
     leer_bloques,
     leer_constantes,
@@ -234,6 +235,16 @@ def test_exportar_importar_bloques_y_tablas(cliente, tmp_path):
     assert importado["ficheros"] == ["FB1.s7dcl", "sub/DB1.s7res"]
     assert importado["num_ficheros"] == 2
     assert importado["carpeta_destino"] == ""
+    origen_t = tmp_path / "importar_tablas"
+    (origen_t / "sub").mkdir(parents=True)
+    (origen_t / "Variables.xml").write_text("x", encoding="utf-8")
+    (origen_t / "sub" / "Entradas.xml").write_text("x", encoding="utf-8")
+    (origen_t / "nota.txt").write_text("x", encoding="utf-8")
+    importado_t = importar_tablas(cliente, "PLC_1", origen_t)
+    assert importado_t["ficheros"] == ["Variables.xml", "nota.txt", "sub/Entradas.xml"]
+    assert importado_t["num_ficheros"] == 3
+    assert importado_t["carpeta_destino"] == ""
+    assert importado_t["fallos"] == []
 
 
 def test_abrir_proyecto_exige_fichero_en_disco(cliente, tmp_path):

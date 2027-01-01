@@ -47,7 +47,7 @@ existen en los XML de V21. Equivalencias reales (verificadas en
 | `bloque.export(target_directory_path, export_format="SimaticSD", keep_folder_structure)` | `PlcBlock.ExportAsDocuments(DirectoryInfo, nombre)` (Step7.xml:4696): directorio + nombre, produce documentos .s7dcl/.s7res |
 | `tabla.export(target_directory_path, keep_folder_structure)` | `PlcTagTable.Export(FileInfo <nombre>.xml, ExportOptions.WithDefaults)` (Step7.xml:13741): fichero, no directorio |
 | `import_blocks(import_root_directory, target_folder_path)` | `PlcBlockComposition.Import(FileInfo, ImportOptions.Override)` (Step7.xml:4927) para .xml y `ImportFromDocuments(DirectoryInfo, nombre, ImportDocumentOptions.Override)` (Step7.xml:4946) para .s7dcl; sin overload de carpeta destino |
-| `import_plc_tags(import_root_directory, target_folder_path)` | `PlcTagTableComposition.Import(FileInfo, ImportOptions.Override)` (Step7.xml:13872) por fichero .xml |
+| `import_plc_tags(import_root_directory, target_folder_path)` | `PlcTagTableComposition.Import(FileInfo, ImportOptions.Override)` (Step7.xml:13872) por fichero .xml, sobre la composicion `TagTables` del grupo donde vive la tabla (ver "Importacion de tablas: limite real de Openness V21") |
 
 - `mantener_estructura` no es replicable: el worker lo acepta (el
   protocolo lo exige) y no hace nada con el.
@@ -63,15 +63,19 @@ existen en los XML de V21. Equivalencias reales (verificadas en
   ni `PlcTagTableComposition.Export` en V21 (verificado con `rg` en
   Step7.xml): la tabla se exporta/importa un fichero por tabla.
 - **ID="0" en el XML de tablas**: el export SimaticML escribe
-  `<SW.Tags.PlcTagTable ID="0">` (el ID interno no se preserva), asi
-  que al reimportar TIA no puede hacer match por ID y, sin `Override`,
-  intenta `Create` y falla con "An attempt was made to create an
-  object that already exists". Resolucion: importar cada `.xml` de una
-  en una con `ImportOptions.Override` (Base.xml:6275), que fuerza el
-  match UPDATE por nombre; el `DocumentInfoOptions` del overload de
-  export (Step7.xml:13748, Base.xml:5200-5220) solo anade metadatos
-  del documento y no cambia el ID. Si un fichero devuelve 0 tablas o
-  lanza, se registra en `fallos` y se continua con los demas.
+  `<SW.Tags.PlcTagTable ID="0">` (el ID interno no se preserva) y el
+  XML no trae el grupo de la tabla, solo `<Name>`. Como `Override`
+  solo hace match si el objeto existente esta en la MISMA
+  composicion, el worker localiza por nombre la composicion
+  `TagTables` del grupo donde vive la tabla (recorriendo
+  `software.TagTableGroup` -> `Groups` recursivo, Step7.xml:8456,
+  14032, 14044) y importa AHI con `ImportOptions.Override`
+  (Base.xml:6275); una tabla nueva va a la raiz con `None`. El
+  `DocumentInfoOptions` del overload de export (Step7.xml:13748,
+  Base.xml:5200-5220) solo anade metadatos del documento y no cambia
+  el ID. Si un fichero devuelve 0 tablas, lanza o no trae `<Name>`,
+  se registra en `fallos` y se continua con los demas; si TODOS los
+  `.xml` fallan, error tipado con el literal de la app.
 - **Estructura de grupos de bloques NO preservada**: `ExportAsDocuments`
   escribe un `.s7dcl` por bloque en un directorio plano, sin la ruta
   de grupo; al importar, TIA adivina el grupo de destino y el DTO
@@ -81,6 +85,28 @@ existen en los XML de V21. Equivalencias reales (verificadas en
   wrapper, inexistente en Openness), no un bug del import: el
   round-trip de bloques es idempotente por nombre, pero no promete
   conservar la jerarquia de grupos.
+
+## Importacion de tablas: limite real de Openness V21
+
+El round-trip export -> import de tablas NO es replicable con
+Openness V21 puro si se confia en el match por ID: el SimaticML
+exportado lleva `ID="0"` y TIA no matchea por nombre desde la
+composicion raiz (intenta `Create` y falla con "already exists").
+La app lo consigue por el wrapper `siemens_tia_scripting`
+(`import_plc_tags` sin `target_folder_path` = escaneo recursivo +
+UPDATE por nombre), match que hace el wrapper cerrado, no Openness.
+
+Estrategia del worker (no verificada en vivo todavia): localizar por
+nombre la composicion `TagTables` del grupo donde vive la tabla y
+llamar a `Import(FileInfo, ImportOptions.Override)` sobre ESA
+composicion (delete + recreate en el mismo grupo = UPDATE por
+nombre equivalente). El nombre se lee del propio XML
+(`<AttributeList><Name>`); una tabla nueva va a la raiz con
+`ImportOptions.None`. La forma del resultado mantiene las cuatro
+claves de la app y anade `fallos: [{"fichero", "error"}]` (la app
+abortaria entera; aqui se continua y se listan los fallos). Si
+`Override` sobre la composicion correcta tampoco matchea por el
+`ID="0"`, el round-trip queda PENDIENTE y esta diferencia es real.
 
 ## Compilar: wrapper vs Openness directo (V21)
 

@@ -14,6 +14,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using Newtonsoft.Json.Linq;
 using Siemens.Engineering;
 using Siemens.Engineering.SW;
@@ -180,13 +181,14 @@ namespace TiaWorker.Operaciones
 
         // Replica zc_suite/tia_ops/importar.py:90 importar_tablas.
         // El XML exportado lleva ID="0" (el ID interno no se preserva en
-        // SimaticML): TIA no puede hacer match por ID y, sin Override,
-        // intentaria CREAR la tabla ("already exists"). No existe
-        // PlcTagTableGroup.Export ni PlcTagTableComposition.Export en
-        // V21 (verificado con rg en Step7.xml): la unica via publica es
-        // Import(FileInfo, ImportOptions) uno a uno [Step7.xml:13872],
-        // con Override para el match UPDATE por nombre. Un fallo por
-        // fichero se registra en "fallos" y se CONTINUA con el resto.
+        // SimaticML) y no trae el grupo de la tabla: solo <Name>. Como
+        // Override solo hace match si el objeto existente esta en la
+        // MISMA composicion, se localiza por nombre la composicion
+        // (TagTables del grupo) donde vive la tabla y se importa AHI
+        // con Override [Step7.xml:13872]; una tabla nueva va a la raiz
+        // con None. Un fallo por fichero se registra en "fallos" y se
+        // CONTINUA con el resto; si TODOS los .xml fallan, error
+        // tipado con el literal de la app.
         public object ImportarTablas(Peticion peticion)
         {
             ExigirResolvedor();
@@ -195,7 +197,10 @@ namespace TiaWorker.Operaciones
             string carpetaDestino = peticion.TextoOpcional("carpeta_destino", string.Empty);
             PlcSoftware software = PlcRequerido(plc);
             PrepararOrigen(origen);
+            var indice = new Dictionary<string, PlcTagTableComposition>(StringComparer.Ordinal);
+            IndexarGruposDeTablas(software.TagTableGroup, indice);
             var fallos = new JArray();
+            int xmlIntentados = 0;
             foreach (string fichero in FicherosOrdenados(origen))
             {
                 ComprobarCancelacion();
@@ -204,10 +209,32 @@ namespace TiaWorker.Operaciones
                 {
                     continue;
                 }
+                xmlIntentados++;
+                string nombre = NombreDeTablaEnXml(fichero);
+                if (string.IsNullOrWhiteSpace(nombre))
+                {
+                    fallos.Add(new JObject
+                    {
+                        ["fichero"] = RelativaDe(origen, fichero),
+                        ["error"] = "no se pudo leer el nombre de la tabla en el XML",
+                    });
+                    continue;
+                }
+                PlcTagTableComposition composicion;
+                ImportOptions opciones;
+                if (indice.TryGetValue(nombre, out composicion))
+                {
+                    opciones = ImportOptions.Override;
+                }
+                else
+                {
+                    composicion = software.TagTableGroup.TagTables;
+                    opciones = ImportOptions.None;
+                }
                 try
                 {
-                    IList<PlcTagTable> importadas = software.TagTableGroup.TagTables.Import(
-                        new FileInfo(fichero), ImportOptions.Override);
+                    IList<PlcTagTable> importadas = composicion.Import(
+                        new FileInfo(fichero), opciones);
                     if (importadas == null || importadas.Count == 0)
                     {
                         fallos.Add(new JObject
@@ -226,9 +253,71 @@ namespace TiaWorker.Operaciones
                     });
                 }
             }
+            if (xmlIntentados > 0 && fallos.Count == xmlIntentados)
+            {
+                throw new ErrorWorkerExcepcion(TiposError.ErrorInterno,
+                    "No se pudieron importar las tablas desde '" + origen +
+                    "': " + fallos[0]["error"].Value<string>());
+            }
             Dictionary<string, object> respuesta = ResultadoImportacion(origen, carpetaDestino);
             respuesta["fallos"] = fallos;
             return respuesta;
+        }
+
+        // Recorre el arbol de grupos (grupo sistema -> Groups recursivo,
+        // Step7.xml:14032/14044) y deja nombre -> composicion TagTables
+        // del grupo donde vive cada tabla. Primera aparicion gana si un
+        // nombre se repite en grupos distintos.
+        private static void IndexarGruposDeTablas(
+            PlcTagTableGroup grupo,
+            Dictionary<string, PlcTagTableComposition> indice)
+        {
+            foreach (PlcTagTable tabla in grupo.TagTables)
+            {
+                if (!indice.ContainsKey(tabla.Name))
+                {
+                    indice.Add(tabla.Name, grupo.TagTables);
+                }
+            }
+            foreach (PlcTagTableUserGroup subgrupo in grupo.Groups)
+            {
+                IndexarGruposDeTablas(subgrupo, indice);
+            }
+        }
+
+        // <SW.Tags.PlcTagTable ...><AttributeList><Name>NOMBRE</Name>:
+        // null si el fichero no es legible o no trae ese Name. Se lee con
+        // busqueda de texto (sin System.Xml.dll: el build sin SDK solo
+        // referencia mscorlib/System/System.Core).
+        private static string NombreDeTablaEnXml(string fichero)
+        {
+            string texto;
+            try
+            {
+                texto = File.ReadAllText(fichero, Encoding.UTF8);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+            int inicioLista = texto.IndexOf("<AttributeList", StringComparison.Ordinal);
+            if (inicioLista < 0)
+            {
+                return null;
+            }
+            int inicioName = texto.IndexOf("<Name>", inicioLista, StringComparison.Ordinal);
+            if (inicioName < 0)
+            {
+                return null;
+            }
+            int inicioValor = inicioName + "<Name>".Length;
+            int finValor = texto.IndexOf("</Name>", inicioValor, StringComparison.Ordinal);
+            if (finValor < 0)
+            {
+                return null;
+            }
+            string nombre = texto.Substring(inicioValor, finValor - inicioValor).Trim();
+            return string.IsNullOrWhiteSpace(nombre) ? null : nombre;
         }
 
         private static List<string> FicherosOrdenados(string origen)
