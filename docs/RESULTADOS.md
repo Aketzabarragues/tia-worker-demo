@@ -68,7 +68,9 @@ huérfano y se mató con `Stop-Process`; la sesión Openness quedó zombi
 
 - `scripts/preparar_windows.ps1` (2026-12-30): `dist\demo` 16,2 MB con
   `demo.exe`, `fake_worker.exe`, `TiaWorker.exe` + DLLs de runtime;
-  0 DLLs `Siemens.Engineering.*` y 6 `Siemens.Collaboration.*`.
+  0 DLLs `Siemens.Engineering.*` y 6 `Siemens.Collaboration.*` (medido antes
+  de la limpieza; esas 6 ya NO se versionan: se restauran desde el paquete
+  NuGet, ver `NOTICE.md`).
 - `scripts/build_windows.ps1`: no se pudo ejecutar (msbuild ausente;
   `dotnet build` sin SDK compatible).
 - `artefactos/linux-64/`: solo se versiona `NOTAS.md`; los binarios quedan

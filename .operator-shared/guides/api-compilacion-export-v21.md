@@ -117,6 +117,42 @@ UPDATE por nombre** (`tia_ops/importar.py:6-12`): ese match lo hace el
 wrapper cerrado, no Openness. Por eso la app consigue el round-trip y
 Openness necesita la estrategia de composicion por grupo.
 
+### Que es el wrapper `siemens_tia_scripting` (analisis estatico del exe)
+
+El exe de la app (`C:\ZC_Proyectos\Github\app\zc_automation_suite.exe`,
+PyInstaller onefile) embebe el wrapper como `.pyd` (**cp312**, V1.4.3). El
+wrapper **hospeda el CLR dentro de la extension nativa** y llama al assembly
+`Siemens.TiaPortal.OpennessAdapter.dll`, que a su vez invoca la API oficial
+`Siemens.TiaPortal.OpennessApi*.dll`. No usa pythonnet. **No hay nada de VCI**
+en el: la via es la misma API de Openness que usa el worker C#.
+
+Firmas que expone el wrapper (de los docstrings embebidos en el `.pyd`):
+
+```
+import_plc_tags(import_root_directory, target_folder_path=None, import_options=None)
+export(target_directory_path, keep_folder_structure=None)                      # tabla de tags
+export(target_directory_path, export_options, export_format=None, keep_folder_structure=None)
+```
+
+`export_format` solo existe para bloques/proyecto/bibliotecas (`SimaticML`,
+`ExternalSource`, `SimaticSD`). **`PlcTagTable.export` no lo tiene**: el
+wrapper **serializa el XML de la tabla el mismo** (referencias a
+`System.Xml`/`System.Xml.Linq` en el `.pyd`). De ahi el `ID="0"`: puede
+que el wrapper escriba un ID distinto al de la exportacion nativa.
+
+El `.exe` arranca un **Flask en `127.0.0.1:9484`** (`--web HOST:PUERTO`,
+`--abrir`, `--bandeja`, `--desarrollo`); las POST exigen `Origin:
+http://127.0.0.1:<puerto>` y el `Host` loopback. Su API web **no expone
+export/import de tablas sueltos**: mide el workflow del area, no la
+operacion cruda. Ademas el `.exe` **no trae `python.exe`**: solo
+`python312.dll`, asi que no hay interprete headless embebido.
+
+DECISION (2027-01-01): el **A/B contra el wrapper queda DESCARTADO** (no se
+instala la rueda oficial ni se extrae el `_MEIxxxxx`). La comparacion
+medible es worker-propio vs la especificacion de la app (`docs/PARIDAD.md`).
+La version empaquetada de la app es **identica al repo**
+(zc-automation-suite): 93 ficheros comparados uno a uno, sin funciones extra.
+
 ## Salida LITERAL medida (TIA V21 real, copia)
 
 | Operacion | Resultado | Tiempo |
