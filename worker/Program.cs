@@ -31,10 +31,12 @@
 // (TerminateProcess) no puede interceptarse: TIA Portal deshace lo no
 // confirmado por su cuenta al perder la sesión de Openness.
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Threading;
 using TiaWorker.Operaciones;
 
 namespace TiaWorker
@@ -115,31 +117,28 @@ namespace TiaWorker
                 contexto.LiberarPortal();
             };
 
-            string linea;
+            // HILO LECTOR DE STDIN (solo transporte, NUNCA toca Openness):
+            // lee stdin en paralelo y, si la peticion es 'cancelar', pone el
+            // flag y responde al instante; cualquier otra linea se encola y
+            // el hilo principal la procesa en orden. Asi 'cancelar' se atiende
+            // durante una operacion larga y ComprobarCancelacion() lo ve
+            // entre elementos. Solo el hilo principal habla con Openness.
+            var colaEntrada = new BlockingCollection<string>();
+            var lector = new Thread(() => LeerEntradas(colaEntrada, contexto));
+            lector.IsBackground = true;
+            lector.Start();
             try
             {
-                while ((linea = Console.In.ReadLine()) != null) // Program.cs:58
+                foreach (string linea in colaEntrada.GetConsumingEnumerable())
                 {
-                    // Saneado de transporte (no toca el orden de Main ni el
-                    // resolvedor): el StreamReader de Console.In no siempre
-                    // consume el BOM UTF-8 (EF BB BF) inicial, y Newtonsoft
-                    // lo rechaza como JSON mal formado. Se quitan TODOS los
-                    // U+FEFF iniciales de CADA línea, aquí y no en
-                    // Protocolo.DeserializarPeticion: el bucle es el único
-                    // punto de lectura y el que puede IGNORAR una línea que
-                    // tras el saneado queda vacía (sin respuesta), mientras
-                    // que DeserializarPeticion solo puede devolver
-                    // mensaje_invalido. Una línea en blanco tampoco responde:
-                    // no es una petición.
-                    linea = QuitarBomInicial(linea);
-                    if (string.IsNullOrWhiteSpace(linea))
-                    {
-                        continue;
-                    }
                     Respuesta respuesta = Procesar(linea, lecturas, escrituras,
-                        bloques, constantes, compilaciones, exportarImportar, proyectos);
-                    Console.Out.WriteLine(Protocolo.SerializarRespuesta(respuesta)); // Program.cs:61
-                    Console.Out.Flush(); // Program.cs:62
+                        bloques, constantes, compilaciones, exportarImportar,
+                        proyectos, contexto);
+                    lock (contexto.BloqueoSalida)
+                    {
+                        Console.Out.WriteLine(Protocolo.SerializarRespuesta(respuesta)); // Program.cs:61
+                        Console.Out.Flush(); // Program.cs:62
+                    }
                 }
             }
             catch (IOException exc)
@@ -150,6 +149,59 @@ namespace TiaWorker
             contexto.LiberarTodo("stdin_cerrado");
             contexto.LiberarPortal(); // también al salir del bucle por fin de stdin
             return 0;
+        }
+
+        // Lee stdin hasta EOF. 'cancelar' se atiende aqui (flag + respuesta
+        // inmediata, con el id de la peticion); el resto se encola intacto
+        // para el hilo principal. Una linea que no se descodifica se encola
+        // tal cual: Procesar responde mensaje_invalido, como antes.
+        private static void LeerEntradas(BlockingCollection<string> cola, ContextoTia contexto)
+        {
+            try
+            {
+                string linea;
+                while ((linea = Console.In.ReadLine()) != null) // Program.cs:58
+                {
+                    linea = QuitarBomInicial(linea);
+                    if (string.IsNullOrWhiteSpace(linea))
+                    {
+                        continue;
+                    }
+                    Peticion peticion = null;
+                    try
+                    {
+                        peticion = Protocolo.DeserializarPeticion(linea);
+                    }
+                    catch (Exception exc)
+                    {
+                        Console.Error.WriteLine("TIA worker: linea no descodificable, " +
+                            "se encola para respuesta mensaje_invalido (" + exc.Message + ")");
+                    }
+                    if (peticion != null && peticion.Op == Protocolo.Cancelar)
+                    {
+                        contexto.Cancelado = true;
+                        lock (contexto.BloqueoSalida)
+                        {
+                            Console.Out.WriteLine(Protocolo.SerializarRespuesta(
+                                Respuesta.Exito(peticion.Id,
+                                    new Dictionary<string, object> { ["cancelado"] = true })));
+                            Console.Out.Flush();
+                        }
+                    }
+                    else
+                    {
+                        cola.Add(linea);
+                    }
+                }
+            }
+            catch (IOException exc)
+            {
+                Console.Error.WriteLine("TIA worker: stdin roto (" + exc.Message + ")");
+            }
+            finally
+            {
+                cola.CompleteAdding();
+            }
         }
 
         // Quita todos los U+FEFF iniciales de la línea (BOM UTF-8 que
@@ -181,7 +233,7 @@ namespace TiaWorker
             string linea, LecturaOperaciones lecturas, EscrituraOperaciones escrituras,
             BloquesOperaciones bloques, ConstantesOperaciones constantes,
             CompilarOperaciones compilaciones, ExportarImportarOperaciones exportarImportar,
-            ProyectoOperaciones proyectos)
+            ProyectoOperaciones proyectos, ContextoTia contexto)
         {
             Peticion peticion;
             try
@@ -252,7 +304,6 @@ namespace TiaWorker
                 case Protocolo.InsertarCopiaMaestra: return escrituras.InsertarCopiaMaestra(peticion);
                 case Protocolo.EscanearTablasTags: return lecturas.EscanearTablasTags(peticion);
                 case Protocolo.EscanearTiposUsuario: return lecturas.EscanearTiposUsuario(peticion);
-                case Protocolo.EscanearTiposDeUsuario: return lecturas.EscanearTiposUsuario(peticion);
                 case Protocolo.LeerBloques: return bloques.LeerBloques(peticion);
                 case Protocolo.AplicarCambios: return bloques.AplicarCambios(peticion);
                 case Protocolo.CompilarPlc: return compilaciones.CompilarPlc(peticion);

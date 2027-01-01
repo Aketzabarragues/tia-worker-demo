@@ -48,7 +48,8 @@ IMPORTAR_BLOQUES = "importar_bloques"
 IMPORTAR_TABLAS = "importar_tablas"
 ABRIR_PROYECTO = "abrir_proyecto"
 CANCELAR = "cancelar"
-ESCANEAR_TIPOS_DE_USUARIO = "escanear_tipos_de_usuario"
+# Canonico unico: ESCANEAR_TIPOS_USUARIO. El nombre de la app
+# (bloques.py:164 escanear_tipos_de_usuario) vive solo en tia_ops_worker.
 
 # --- Operaciones de escritura (solo con --permitir-escritura) ---
 TRANSACCION_INICIAR = "transaccion_iniciar"
@@ -82,7 +83,6 @@ OPS_LECTURA = (
     ABRIR_BIBLIOTECA,
     ESCANEAR_TABLAS_TAGS,
     ESCANEAR_TIPOS_USUARIO,
-    ESCANEAR_TIPOS_DE_USUARIO,
     LEER_BLOQUES,
     COMPILAR_PLC,
     COMPILAR_BLOQUES,
@@ -137,7 +137,6 @@ ARGS_REQUERIDOS: dict[str, tuple[str, ...]] = {
     ABRIR_BIBLIOTECA: ("ruta",),
     ESCANEAR_TABLAS_TAGS: ("plc",),
     ESCANEAR_TIPOS_USUARIO: ("plc",),
-    ESCANEAR_TIPOS_DE_USUARIO: ("plc",),
     LEER_BLOQUES: ("plc", "nombres"),
     APLICAR_CAMBIOS: ("plc", "bloque", "cambios"),
     COMPILAR_PLC: ("plc",),

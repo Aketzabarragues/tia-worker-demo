@@ -59,11 +59,13 @@ Reglas:
 | `resolvedor_no_disponible` | worker | modo `siemens`: API del paquete NuGet no determinable |
 | `api_no_verificada` | worker | ruta de API Openness no verificada contra las referencias |
 | `error_interno` | worker | excepción no esperada (detalle en stderr), incl. fallo de Openness al escribir (`SetAttribute`) o al iniciar la transacción, con rollback/liberación |
+| `ocupado` | cliente | segunda petición mientras hay una en curso (excepto `cancelar`) |
+| `cancelado` | worker | el lote detectó la bandera de `cancelar` entre elementos |
 | `timeout` | cliente | venció el tiempo máximo; worker mataado y relanzado |
 | `worker_muerto` | cliente | el worker murió (EOF inesperado o pipe roto) |
 | `respuesta_invalida` | cliente | línea de respuesta no parseable o id desincronizado |
 
-## Operaciones (42) — un ejemplo cada una
+## Operaciones (41) — un ejemplo cada una
 
 Las escrituras solo funcionan con `--permitir-escritura` (y `--permitir-crear`
 para `crear_proyecto`). El worker falso acepta los mismos mensajes.
@@ -406,20 +408,34 @@ UNA respuesta final, en el mismo orden.
 
 ## Cancelación
 
-La operación `cancelar` (sin args; respuesta `{"cancelado": true}`) marca
-una bandera que los lotes consultan ENTRE elemento y elemento (nunca a
-mitad de elemento). Si un lote la detecta, termina con error tipado
-`cancelado` (`El trabajo fue cancelado.`). Con transacción abierta, el
-context manager `transaccion()` del cliente hace rollback. Compilar NO
-es cancelable: `compilar_plc`/`compilar_bloques` no consultan la bandera.
+La operación `cancelar` (sin args; respuesta `{"cancelado": true}`) se
+atiende **durante** una operación en curso, no solo en reposo:
+
+- **Worker**: un hilo lector dedicado lee stdin en paralelo y, si la
+  petición es `cancelar`, pone la bandera `ContextoTia.Cancelado` y
+  responde al instante (con el `id` de la petición de `cancelar`). Las
+  demás líneas se encolan y el hilo principal las procesa en orden:
+  **solo el hilo principal toca Openness**. La respuesta de `cancelar`
+  es la excepción al orden habitual: llega antes que la respuesta
+  final de la operación en curso.
+- **Cliente**: `cancelar()` salta el bloqueo de `ocupado` (es la única
+  operación que lo hace) y espera su respuesta por `id`, sin robar la
+  de la operación en curso (el lector despacha por `id`).
+- Los lotes consultan la bandera ENTRE elemento y elemento (nunca a
+  mitad de elemento) con `ComprobarCancelacion()`. Si la detectan,
+  terminan con error tipado `cancelado` (`El trabajo fue cancelado.`).
+  Con transacción abierta, el context manager `transaccion()` del
+  cliente hace rollback. Compilar NO es cancelable:
+  `compilar_plc`/`compilar_bloques` no consultan la bandera.
 
 ## Ocupado
 
 Una segunda petición mientras hay una en curso devuelve error tipado
 `ocupado` (`Hay un trabajo en curso: Espera a que termine.`) en vez de
-esperar. El worker es síncrono: lo aplica el cliente.
+esperar. El worker es síncrono: lo aplica el cliente. Única excepción:
+`cancelar`, que salta el bloqueo de ocupado (ver Cancelación).
 
-## Operaciones nuevas (Fase 2, 29–42)
+## Operaciones nuevas (Fase 2, 29–41)
 
 Replica de `zc_suite/tia_ops` (ver `docs/PARIDAD.md`). Cada operación
 nueva tiene un fichero por área en `worker/Operaciones/`.
@@ -493,11 +509,11 @@ Valida que el fichero existe en disco ANTES de abrir. Respuesta:
 
 Respuesta: `{"cancelado": true}`. Ver Cancelación.
 
-### 42. `escanear_tipos_de_usuario` — args `{"plc"}`
+> Nombre canónico único: `escanear_tipos_usuario` (op 27). El nombre de
+> la app `escanear_tipos_de_usuario` (bloques.py:164) vive solo en
+> `tia_ops_worker`, que llama a esa op; no hay alias en el protocolo.
 
-Alias del nombre de la app de `escanear_tipos_usuario` (misma respuesta).
-
-## Casos de contrato C29–C42
+## Casos de contrato C29–C41
 
 | # | op | args | precondition | respuesta esperada |
 |---|---|---|---|---|
@@ -514,4 +530,8 @@ Alias del nombre de la app de `escanear_tipos_usuario` (misma respuesta).
 | C39 | `importar_tablas` | `{"plc": "PLC_1", "origen": <tmp>}` | conectado | ok; mismas claves |
 | C40 | `abrir_proyecto` | `{"ruta": <tmp>/Prueba.ap21}` | conectado | ok; claves `abierto`, `ruta` |
 | C41 | `cancelar` | `{}` | — | ok; clave `cancelado` |
-| C42 | `escanear_tipos_de_usuario` | `{"plc": "PLC_1"}` | conectado | ok; claves `tipos`, `duracion_ms` |
+| C43 | `cancelar` durante `leer_bloques` | `{}` (en paralelo) | conectado, lote en curso | `cancelar` ok con `cancelado`; el lote termina con error `cancelado` entre elementos, con menos eventos de progreso que el total |
+| C44 | segunda petición durante `dormir` | `{"segundos": 1.5}` | — | error `ocupado` (`Hay un trabajo en curso: Espera a que termine.`); la petición en curso sigue y termina ok |
+
+C43 y C44 no son secuenciales: los cubren `python/tests/test_cancelacion.py`
+y `test_tia_ops_worker.py::test_ocupado_segunda_peticion` contra el fake.

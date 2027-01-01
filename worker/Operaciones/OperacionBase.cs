@@ -81,8 +81,11 @@ namespace TiaWorker.Operaciones
             string linea = "{\"evento\":\"progreso\",\"id\":" + peticion.Id +
                 ",\"actual\":" + actual + ",\"total\":" + total +
                 ",\"texto\":\"" + (texto ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"}";
-            Console.Out.WriteLine(linea);
-            Console.Out.Flush();
+            lock (Contexto.BloqueoSalida)
+            {
+                Console.Out.WriteLine(linea);
+                Console.Out.Flush();
+            }
         }
 
         // Fase 2 (cancelacion): se consulta ENTRE elementos de un lote,

@@ -968,3 +968,18 @@ devolvió los 2 dispositivos originales).
 Pendiente también: no se ha verificado si los dispositivos bajo
 `Project.DeviceGroups` aparecen ya en `Project.Devices` o hay que
 recorrer los grupos como hace `listar_plcs`.
+
+## Fase 2 por reflexión (sin ejecutar contra TIA real)
+
+- `leer_constantes`/`cambiar_valor`/`renombrar_constante`
+  (`worker/Operaciones/Constantes.cs`): la API de constantes de usuario
+  (`UserConstants`/`Value`/`Name`) no está en los stubs de `worker/ref/`;
+  se accede por reflexión y se responde `api_no_verificada` si falta.
+  Verificar en Windows: ejecutar las tres ops contra un PLC de copia y
+  comprobar nombres/forma de los miembros reales.
+- `compilar_plc`/`compilar_bloques` (`worker/Operaciones/Compilar.cs`):
+  la API de compilación (`Compile`/`IsConsistent`/`ExecutionResult`) no
+  está en los stubs; se invoca por reflexión y se responde
+  `api_no_verificada` si falta. Verificar en Windows: compilar un PLC de
+  copia y comprobar `tiene_errores`/`errores`/`avisos`/`resumen` y
+  `era_inconsistente` contra un bloque consistente e inconsistente.

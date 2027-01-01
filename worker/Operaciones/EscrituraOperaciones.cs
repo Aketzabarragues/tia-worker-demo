@@ -189,7 +189,10 @@ namespace TiaWorker.Operaciones
                 ["bloque"] = bloque,
                 ["propiedad"] = propiedad,
                 ["valor_anterior"] = anterior,
-                ["valor"] = releido,
+                // Valor NORMALIZADO (validar_numero/validar_nombre,
+                // bloques.py:201-234/237-255): int para Number, strip para
+                // Name; el releido solo valida, no se devuelve crudo.
+                ["valor"] = valorNuevo,
             };
         }
 

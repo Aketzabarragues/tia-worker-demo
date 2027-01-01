@@ -111,15 +111,13 @@ CASOS_DE_CONTRATO: list[tuple] = [
      "conectado", ("ok", {"importado_de", "carpeta_destino", "num_ficheros", "ficheros"})),
     ("C40", p.ABRIR_PROYECTO, {"ruta": None}, "conectado", ("ok", {"abierto", "ruta"})),
     ("C41", p.CANCELAR, {}, None, ("ok", {"cancelado"})),
-    ("C42", p.ESCANEAR_TIPOS_DE_USUARIO, {"plc": "PLC_1"}, "conectado",
-     ("ok", {"tipos", "duracion_ms"})),
 ]
 
 
 def test_el_contrato_cubre_todas_las_ops():
     ops_del_contrato = {caso[1] for caso in CASOS_DE_CONTRATO}
     assert ops_del_contrato == set(p.TODAS_LAS_OPS)
-    assert len(CASOS_DE_CONTRATO) == 42
+    assert len(CASOS_DE_CONTRATO) == 41
 
 
 @pytest.mark.parametrize("numero,op,args,pre,esperado", CASOS_DE_CONTRATO,

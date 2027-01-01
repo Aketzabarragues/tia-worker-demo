@@ -31,7 +31,7 @@ def test_version_es_cadena():
 
 def test_todas_las_ops_tienen_args_requeridos_definidos():
     assert set(p.ARGS_REQUERIDOS) == set(p.TODAS_LAS_OPS)
-    assert len(p.TODAS_LAS_OPS) == 42
+    assert len(p.TODAS_LAS_OPS) == 41
 
 
 def test_roundtrip_peticion():

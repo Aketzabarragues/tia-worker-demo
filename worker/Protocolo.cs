@@ -73,8 +73,9 @@ namespace TiaWorker
         public const string ImportarTablas = "importar_tablas";
         public const string AbrirProyecto = "abrir_proyecto";
         public const string Cancelar = "cancelar";
-        // Alias del nombre de la app (bloques.py:164 escanear_tipos_de_usuario).
-        public const string EscanearTiposDeUsuario = "escanear_tipos_de_usuario";
+        // Canonico unico: escanear_tipos_usuario. El nombre de la app
+        // (bloques.py:164 escanear_tipos_de_usuario) vive solo en la capa
+        // Python tia_ops_worker, que llama a esta op.
 
         public static readonly JsonSerializerSettings Opciones = new JsonSerializerSettings
         {

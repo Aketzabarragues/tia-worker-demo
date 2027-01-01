@@ -15,8 +15,10 @@ import contextlib
 import copy
 import json
 import os
+import queue
 import signal
 import sys
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
@@ -298,6 +300,7 @@ class FakeWorker:
             "PLC_2": {"Variables": [{"nombre": "POTENCIA", "valor": "5"}]},
         }
         self.cancelado = False
+        self._bloqueo_salida = threading.Lock()
         self._id_actual: int | None = None
         # Simulacion de insertar_copia_maestra fuera de bloques: dispositivos
         # y demas destinos no son bloques del PLC.
@@ -1075,11 +1078,12 @@ class FakeWorker:
     # --- Fase 2: operaciones nuevas (mismo contrato que el worker real) ---
 
     def _emitir_progreso(self, actual: int, total: int, texto: str) -> None:
-        sys.stdout.write(json.dumps(
-            {"evento": "progreso", "id": self._id_actual,
-             "actual": actual, "total": total, "texto": texto},
-            ensure_ascii=False) + "\n")
-        sys.stdout.flush()
+        with self._bloqueo_salida:
+            sys.stdout.write(json.dumps(
+                {"evento": "progreso", "id": self._id_actual,
+                 "actual": actual, "total": total, "texto": texto},
+                ensure_ascii=False) + "\n")
+            sys.stdout.flush()
 
     def _comprobar_cancelacion(self) -> None:
         if self.cancelado:
@@ -1100,6 +1104,7 @@ class FakeWorker:
         por_nombre = {b["nombre"]: b for b in bloques}
         resultado = []
         for actual, nombre in enumerate(nombres, 1):
+            time.sleep(0.02)  # ventana para que 'cancelar' llegue entre elementos
             self._comprobar_cancelacion()
             if nombre in por_nombre:
                 resultado.append(self._dto_escanear(por_nombre[nombre]))
@@ -1126,6 +1131,7 @@ class FakeWorker:
         for propiedad in ("Number", "Name"):
             if propiedad not in cambios:
                 continue
+            time.sleep(0.1)  # ventana para que 'cancelar' llegue entre elementos
             self._comprobar_cancelacion()
             valor = cambios[propiedad]
             if propiedad == "Name":
@@ -1151,7 +1157,7 @@ class FakeWorker:
             aplicados.append({"propiedad": propiedad, "valor": valor})
             if propiedad == "Name":
                 nombre_actual = valor
-            self._emitir_progreso(len(aplicados), 2, f"aplicar_cambios: {propiedad}")
+            self._emitir_progreso(len(aplicados), len(cambios), f"aplicar_cambios: {propiedad}")
         return {"bloque": bloque, "cambios": aplicados}
 
     def op_compilar_plc(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -1344,9 +1350,6 @@ class FakeWorker:
                             f"El archivo de proyecto no existe: '{ruta}'.")
         return {"abierto": True, "ruta": ruta}
 
-    def op_escanear_tipos_de_usuario(self, args: dict[str, Any]) -> dict[str, Any]:
-        return self.op_escanear_tipos_usuario(args)
-
     # --- bucle principal ---
 
     def procesar_linea(self, linea: str) -> None:
@@ -1376,8 +1379,34 @@ class FakeWorker:
         self._escribir(p.respuesta_ok(peticion.id, data))
 
     def _escribir(self, respuesta: p.Respuesta) -> None:
-        sys.stdout.write(p.serializar_respuesta(respuesta) + "\n")
-        sys.stdout.flush()
+        with self._bloqueo_salida:
+            sys.stdout.write(p.serializar_respuesta(respuesta) + "\n")
+            sys.stdout.flush()
+
+    def _atender_cancelar(self, peticion: p.Peticion) -> None:
+        """Hilo lector: pone la bandera y responde sin esperar al lote."""
+        self.cancelado = True
+        self._escribir(p.respuesta_ok(peticion.id, {"cancelado": True}))
+
+    def _leer_entradas(self, cola: queue.Queue[str]) -> None:
+        """Lee stdin; 'cancelar' se atiende aqui, el resto se encola."""
+        while True:
+            linea = sys.stdin.readline()
+            if linea == "":
+                cola.put(None)  # type: ignore[arg-type]
+                return
+            linea = linea.lstrip("\ufeff")
+            if not linea.strip():
+                continue
+            try:
+                peticion = p.parsear_peticion(linea)
+            except p.ErrorProtocolo:
+                cola.put(linea)
+                continue
+            if peticion.op == p.CANCELAR:
+                self._atender_cancelar(peticion)
+            else:
+                cola.put(linea)
 
 
 def _parsear_args(argv: list[str] | None) -> argparse.Namespace:
@@ -1407,23 +1436,25 @@ def main(argv: list[str] | None = None) -> int:
     worker = FakeWorker(args)
     signal.signal(signal.SIGTERM, worker._manejador_sigterm)
 
+    # Mismo mecanismo que worker/Program.cs: hilo lector solo para
+    # 'cancelar' (flag + respuesta inmediata); el hilo principal procesa
+    # el resto en orden. Asi cancelar llega durante un lote.
+    cola: queue.Queue[str | None] = queue.Queue()
+    lector = threading.Thread(target=worker._leer_entradas, args=(cola,),
+                              daemon=True)
+    lector.start()
     contador = 0
     while True:
-        linea = sys.stdin.readline()
-        if linea == "":  # EOF: el cliente cerró stdin
+        linea = cola.get()
+        if linea is None:  # EOF: el cliente cerró stdin
             break
-        # Mismo saneado que worker/Program.cs: quitar todos los U+FEFF
-        # iniciales (BOM UTF-8) de cada línea; una línea que tras eso
-        # queda en blanco se ignora sin respuesta (no es una petición).
-        linea = linea.lstrip("\ufeff")
-        if not linea.strip():
-            continue
         contador += 1
         if worker.morir_despues and contador == 1:
             os._exit(3)
         if worker.linea_invalida and contador == 1:
-            sys.stdout.write("esto-no-es-json\n")
-            sys.stdout.flush()
+            with worker._bloqueo_salida:
+                sys.stdout.write("esto-no-es-json\n")
+                sys.stdout.flush()
             continue
         worker.procesar_linea(linea)
 

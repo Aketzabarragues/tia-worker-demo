@@ -118,16 +118,24 @@ namespace TiaWorker.Operaciones
                         ["valor"] = valor,
                     },
                 };
-                _escrituras.CambiarPropiedad(sub);
+                // CambiarPropiedad devuelve el valor NORMALIZADO
+                // (validar_numero/validar_nombre, bloques.py:201-234/237-255,
+                // como hace la app en aplicar_cambios :364: resultado["valor"]).
+                var resultado = _escrituras.CambiarPropiedad(sub) as
+                    System.Collections.Generic.Dictionary<string, object>;
                 var entrada = new JObject();
                 entrada["propiedad"] = propiedad;
-                entrada["valor"] = valor;
+                entrada["valor"] = resultado != null ? resultado["valor"] : valor;
                 aplicados.Add(entrada);
                 if (propiedad == "Name")
                 {
-                    nombreActual = valor.Value<string>().Trim();
+                    nombreActual = Convert.ToString(resultado != null ?
+                        resultado["valor"] : valor.Value<string>());
                 }
-                EmitirProgreso(peticion, aplicados.Count, 2, "aplicar_cambios: " + propiedad);
+                // Total REAL: numero de propiedades pedidas (cambios.Count),
+                // no el literal 2.
+                EmitirProgreso(peticion, aplicados.Count, cambios.Count,
+                    "aplicar_cambios: " + propiedad);
             }
             var respuesta = new JObject();
             respuesta["bloque"] = bloque;

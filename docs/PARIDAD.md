@@ -19,7 +19,7 @@ la Fase 2; `CLIENTE` = solo en `tia_ops_worker` (validaciones puras).
 | `escanear_tablas_tags` | tablas.py:16 | `(portal, plc)` | `list[{"nombre": str, "ruta": str}]` | PLC no encontrado (ver resolvers) | OK `escanear_tablas_tags` |
 | `escanear_bloques` | bloques.py:92 | `(portal, plc)` | `list[{"nombre", "numero": int\|None, "tipo", "ruta", "extended": {title, author, version, programming_language, memory_layout}}]` | PLC no encontrado | OK `escanear_bloques` |
 | `leer_bloques` | bloques.py:133 | `(portal, plc, nombres)` | misma forma; orden pedido; inexistentes saltados en silencio | PLC no encontrado | NUEVO `leer_bloques` (Bloques.cs) |
-| `escanear_tipos_de_usuario` | bloques.py:164 | `(portal, plc)` | misma forma; `tipo` siempre "UDT", `numero` siempre None | PLC no encontrado | OK `escanear_tipos_usuario` + alias `escanear_tipos_de_usuario` |
+| `escanear_tipos_de_usuario` | bloques.py:164 | `(portal, plc)` | misma forma; `tipo` siempre "UDT", `numero` siempre None | PLC no encontrado | OK `escanear_tipos_usuario` (canonico unico; la funcion Python llama a esa op) |
 | `validar_numero` | bloques.py:201 | `(valor)` | `int` | `El numero de bloque no es valido: se recibio {valor!r}. Debe ser un numero entero (0, 1, 2, ...).` | CLIENTE |
 | `validar_nombre` | bloques.py:237 | `(valor)` | `str` strippeada | `El nombre del bloque no es valido: se recibio {valor!r}. Debe ser una cadena no vacia.` | CLIENTE |
 | `cambiar_propiedad` | bloques.py:257 | `(portal, plc, bloque, propiedad, valor)` | `{"bloque", "propiedad", "valor"}` | propiedad no editable: `La propiedad '{propiedad}' de un bloque no se puede cambiar. Editables: ['Name', 'Number'].`; fallo silencioso con valor anterior y releido | OK `cambiar_propiedad` |
@@ -58,8 +58,8 @@ API lo permite; la API .NET da excepciones en vez de codigos de retorno.
 |---|---|
 | `transaccion(job, texto)` (transaccion.py:50) | `tia_ops_worker.transaccion(cliente, texto)`: inicio; cuerpo falla (cualquier BaseException) -> rollback + relanza ORIGINAL con nota; commit falla -> rollback + TransaccionError distinguiendo operacion/commit |
 | Progreso (job.py:304) | eventos `{"evento":"progreso","id","actual","total","texto"}` en C# (OperacionBase.EmitirProgreso) y fake; Cliente los entrega al callback y sigue esperando la respuesta final |
-| Cancelacion (job.py:143, servicio.py:416) | op `cancelar` + bandera en ContextoTia; los lotes la consultan ENTRE elementos; con transaccion abierta el cliente hace rollback. Compilar NO es cancelable |
-| Ocupado (servicio.py:407) | Cliente: segunda peticion en curso -> error tipado `ocupado`: `Hay un trabajo en curso: Espera a que termine.` |
+| Cancelacion (job.py:143, servicio.py:416) | hilo lector de stdin del worker atiende `cancelar` durante la operacion (flag + respuesta inmediata, solo el hilo principal toca Openness); el cliente salta el bloqueo de ocupado solo para `cancelar`; los lotes consultan ENTRE elementos; con transaccion abierta el cliente hace rollback. Compilar NO es cancelable |
+| Ocupado (servicio.py:407) | Cliente: segunda peticion en curso -> error tipado `ocupado`: `Hay un trabajo en curso: Espera a que termine.` (excepto `cancelar`) |
 | TIA cerrado (servicio.py:60) | `AVISO_TIA_CERRADO = "TIA Portal se ha cerrado o no responde"`; timeout -> relanzar + reconectar solo recordando el pid; el literal de Openness va al LOG |
 | `TRADUCCIONES_SDK` (servicio.py:87) | 2 entradas literales en `tia_ops_worker.funciones`; `mensaje_operador` busca marca contenida |
 | Errores (errores.py) | jerarquia `TIAError`/`OcupadoError`/`SinPortalError`/`SinProyectoError`/`CanceladoError`/`TransaccionError`/`FueraDelHiloError` en `tia_ops_worker.errores` |
@@ -83,7 +83,9 @@ API lo permite; la API .NET da excepciones en vez de codigos de retorno.
    el worker exige entero JSON en `cambiar_propiedad` (la normalizacion
    vive en la capa Python).
 5. **Nombre**: app `escanear_tipos_de_usuario` vs worker
-   `escanear_tipos_usuario`: se añadió alias de operacion.
+   `escanear_tipos_usuario`: canonico unico `escanear_tipos_usuario`;
+   la funcion publica de `tia_ops_worker` conserva el nombre de la app
+   y llama a esa op (sin alias en el protocolo).
 6. **Compilar/exportar/importar/constantes**: la API Openness no esta en
    los stubs de `worker/ref/` (verificado por busqueda de cadenas en los
    DLL): el C# invoca por reflexion y devuelve `api_no_verificada` si

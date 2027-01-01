@@ -72,6 +72,19 @@ def _enviar(cliente: Any, op: str, args: dict[str, Any] | None = None) -> Any:
     raise OperacionError(mensaje_operador(Exception(error.mensaje)))
 
 
+def cancelar(cliente: Any) -> bool:
+    """Envia 'cancelar' mientras otra operacion esta en curso.
+
+    El cliente lo hace saltando el bloqueo de ocupado: el worker pone la
+    bandera y el lote en curso termina entre elementos con error
+    'cancelado' (ver docs/PROTOCOLO.md, Cancelacion).
+    """
+    respuesta = cliente.cancelar() if hasattr(cliente, "cancelar") else cliente.enviar(p.CANCELAR)
+    if not respuesta.ok:
+        raise OperacionError(respuesta.error.mensaje if respuesta.error else "cancelar fallo")
+    return bool((respuesta.data or {}).get("cancelado", True))
+
+
 def _texto(valor: Any) -> str:
     return "" if valor is None else str(valor).strip()
 
@@ -118,7 +131,7 @@ def leer_bloques(cliente: Any, plc: str, nombres: list[str]) -> list[dict[str, A
 
 def escanear_tipos_de_usuario(cliente: Any, plc: str) -> list[dict[str, Any]]:
     """Replica tia_ops/bloques.py:164 escanear_tipos_de_usuario."""
-    datos = _enviar(cliente, p.ESCANEAR_TIPOS_DE_USUARIO, {"plc": plc})
+    datos = _enviar(cliente, p.ESCANEAR_TIPOS_USUARIO, {"plc": plc})
     return datos.get("tipos", [])
 
 

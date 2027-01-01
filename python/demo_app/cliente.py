@@ -48,10 +48,18 @@ class Cliente:
         self._lock = threading.RLock()
         # Ocupado: una sola peticion en curso; la segunda (otro hilo) recibe
         # error tipado 'ocupado' en vez de esperar (nucleo/tia/servicio.py:407).
+        # Excepcion: 'cancelar' salta este bloqueo (ver cancelar()).
         self._lock_envio = threading.Lock()
+        # Serializa solo la escritura stdin (peticion en curso y 'cancelar').
+        self._lock_escritura = threading.Lock()
         self._callback_progreso: Callable[[dict[str, Any]], None] | None = None
         self._proc: subprocess.Popen[str] | None = None
-        self._cola: queue.Queue[Any] = queue.Queue()
+        # Despacho por id: cada peticion espera en su propia cola, para que
+        # 'cancelar' (en paralelo) no robe la respuesta ni los eventos de
+        # la peticion en curso. _cola_mala: lineas sin id o no-JSON.
+        self._despacho: dict[int, queue.Queue[Any]] = {}
+        self._lock_despacho = threading.Lock()
+        self._cola_mala: queue.Queue[Any] = queue.Queue()
         self._siguiente_id = 0
         # Ultimo pid de un 'conectar' con exito: tras relanzar el worker
         # por timeout o muerte se reconecta automaticamente a el.
@@ -109,10 +117,10 @@ class Cliente:
     # --- interna ---
 
     def _arrancar(self) -> None:
-        # Cada arranche tiene su propia cola: el reader thread viejo solo
-        # puede escribir en la suya (nunca en la del worker relanzado).
-        cola: queue.Queue[Any] = queue.Queue()
-        self._cola = cola
+        # El reader thread viejo se reconoce por el proc que lee y no
+        # despacha en el worker relanzado (ver _bucle_lectura).
+        with self._lock_despacho:
+            self._despacho.clear()
         self._proc = subprocess.Popen(
             self._comando,
             stdin=subprocess.PIPE,
@@ -124,19 +132,39 @@ class Cliente:
             cwd=self._cwd,
         )
         lector = threading.Thread(
-            target=self._bucle_lectura, args=(self._proc, cola), daemon=True
+            target=self._bucle_lectura, args=(self._proc,), daemon=True
         )
         lector.start()
 
-    def _bucle_lectura(self, proc: subprocess.Popen[str], cola: queue.Queue[Any]) -> None:
-        """Lee líneas del stdout del worker hasta EOF; avisa por su cola."""
+    def _bucle_lectura(self, proc: subprocess.Popen[str]) -> None:
+        """Lee stdout hasta EOF y despacha cada linea por su 'id'."""
         assert proc.stdout is not None
         while True:
             linea = proc.stdout.readline()
             if linea == "":
-                cola.put(_EOF)
+                if self._proc is proc:
+                    with self._lock_despacho:
+                        colas = list(self._despacho.values())
+                    for cola in colas:
+                        cola.put(_EOF)
                 return
-            cola.put(linea)
+            if self._proc is not proc:
+                return
+            try:
+                crudo = json.loads(linea)
+            except json.JSONDecodeError:
+                self._cola_mala.put(linea)
+                continue
+            if isinstance(crudo, dict) and isinstance(crudo.get("id"), int) \
+                    and not isinstance(crudo.get("id"), bool):
+                with self._lock_despacho:
+                    cola = self._despacho.get(crudo["id"])
+                if cola is not None:
+                    cola.put(linea)
+                else:
+                    self._cola_mala.put(linea)
+            else:
+                self._cola_mala.put(linea)
 
     def _matar(self) -> None:
         proc = self._proc
@@ -175,6 +203,11 @@ class Cliente:
         falla, el error original se devuelve igual (con el motivo del
         fallo de reconexión añadido al mensaje).
         """
+        if op == p.CANCELAR:
+            # 'cancelar' salta el bloqueo de ocupado: debe poder enviarse
+            # mientras otra operacion esta en curso (el worker lo atiende
+            # en su hilo lector, sin tocar Openness).
+            return self.cancelar(timeout=timeout)
         if not self._lock_envio.acquire(blocking=False):
             return p.respuesta_error(
                 None, p.OCUPADO, "Hay un trabajo en curso: Espera a que termine."
@@ -183,6 +216,30 @@ class Cliente:
             return self._enviar_con_reconexion(op, args, timeout)
         finally:
             self._lock_envio.release()
+
+    def cancelar(self, timeout: float | None = None) -> p.Respuesta:
+        """Envia 'cancelar' sin pasar por el bloqueo de ocupado.
+
+        Solo escribe stdin (bajo _lock_escritura) y espera su propia
+        respuesta por id; no toca _lock ni _lock_envio, asi que no
+        bloquea ni es bloqueado por la operacion en curso.
+        """
+        if self._proc is None or self._proc.poll() is not None:
+            return p.respuesta_error(None, p.WORKER_MUERTO,
+                                     "el worker no esta en marcha para cancelar")
+        self._siguiente_id += 1
+        id_ = self._siguiente_id
+        linea = p.serializar_peticion(p.Peticion(id=id_, op=p.CANCELAR, args={}))
+        try:
+            with self._lock_escritura:
+                assert self._proc.stdin is not None
+                self._proc.stdin.write(linea + "\n")
+                self._proc.stdin.flush()
+        except (BrokenPipeError, OSError):
+            return p.respuesta_error(id_, p.WORKER_MUERTO,
+                                     "el worker murio antes de aceptar 'cancelar'")
+        espera = float(timeout) if timeout is not None else self._espera_para(p.CANCELAR)
+        return self._esperar_respuesta(id_, espera)
 
     def _enviar_con_reconexion(
         self, op: str, args: dict[str, Any] | None = None, timeout: float | None = None
@@ -235,52 +292,76 @@ class Cliente:
             self._arrancar()
         self._siguiente_id += 1
         id_ = self._siguiente_id
-        peticion = p.Peticion(id=id_, op=op, args=dict(args or {}))
-        linea = p.serializar_peticion(peticion)
+        linea = p.serializar_peticion(p.Peticion(id=id_, op=op, args=dict(args or {})))
         assert self._proc is not None
         try:
-            assert self._proc.stdin is not None
-            self._proc.stdin.write(linea + "\n")
-            self._proc.stdin.flush()
+            with self._lock_escritura:
+                assert self._proc.stdin is not None
+                self._proc.stdin.write(linea + "\n")
+                self._proc.stdin.flush()
         except (BrokenPipeError, OSError):
             self._matar()
             return p.respuesta_error(
                 id_, p.WORKER_MUERTO, f"el worker murió antes de aceptar {op!r}"
             )
-
         espera = float(timeout) if timeout is not None else self._espera_para(op)
-        while True:
-            try:
-                elemento = self._cola.get(timeout=espera)
-            except queue.Empty:
-                self._matar()
-                self._arrancar()
-                return p.respuesta_error(
-                    id_, p.TIMEOUT, f"timeout de {espera:g}s en {op!r}; worker reiniciado"
-                )
-            if elemento is _EOF:
-                self._matar()
-                self._arrancar()
-                return p.respuesta_error(
-                    id_, p.WORKER_MUERTO, f"el worker murió procesando {op!r}"
-                )
-            try:
-                crudo = json.loads(elemento)
-            except json.JSONDecodeError as exc:
-                return p.respuesta_error(id_, p.RESPUESTA_INVALIDA, f"JSON mal formado: {exc}")
-            if p.es_evento_progreso(crudo):
-                if self._callback_progreso is not None:
-                    self._callback_progreso(crudo)
-                continue
-            break
-        try:
-            respuesta = p.parsear_respuesta(elemento)
-        except p.ErrorProtocolo as exc:
-            return p.respuesta_error(id_, p.RESPUESTA_INVALIDA, str(exc))
-        if respuesta.id != id_:
-            return p.respuesta_error(
-                id_,
-                p.RESPUESTA_INVALIDA,
-                f"id {respuesta.id!r} inesperado (se esperaba {id_})",
-            )
+        respuesta = self._esperar_respuesta(id_, espera, op)
+        if respuesta.error is not None and respuesta.error.tipo in (p.TIMEOUT, p.WORKER_MUERTO):
+            self._matar()
+            self._arrancar()
         return respuesta
+
+    def _esperar_respuesta(self, id_: int, espera: float,
+                           op: str = "cancelar") -> p.Respuesta:
+        """Espera la respuesta de 'id_' en su cola del despacho.
+
+        Los eventos de progreso se entregan al callback y no cortan la
+        espera. Timeout/muerte se devuelven tipados (el llamador decide
+        si relanza: _enviar_una_vez si, cancelar no).
+        """
+        import time
+
+        cola: queue.Queue[Any] = queue.Queue()
+        with self._lock_despacho:
+            self._despacho[id_] = cola
+        try:
+            limite = time.monotonic() + espera
+            while True:
+                restante = limite - time.monotonic()
+                if restante <= 0:
+                    detalle = (f"timeout de {espera:g}s en {op!r}"
+                               if op == "cancelar"
+                               else f"timeout de {espera:g}s en {op!r}; worker reiniciado")
+                    return p.respuesta_error(id_, p.TIMEOUT, detalle)
+                try:
+                    elemento = cola.get(timeout=min(0.05, restante))
+                except queue.Empty:
+                    try:
+                        elemento = self._cola_mala.get_nowait()
+                    except queue.Empty:
+                        continue
+                if elemento is _EOF:
+                    return p.respuesta_error(
+                        id_, p.WORKER_MUERTO, f"el worker murió procesando {op!r}")
+                try:
+                    crudo = json.loads(elemento)
+                except json.JSONDecodeError as exc:
+                    return p.respuesta_error(
+                        id_, p.RESPUESTA_INVALIDA, f"JSON mal formado: {exc}")
+                if p.es_evento_progreso(crudo):
+                    if self._callback_progreso is not None:
+                        self._callback_progreso(crudo)
+                    continue
+                break
+            try:
+                respuesta = p.parsear_respuesta(elemento)
+            except p.ErrorProtocolo as exc:
+                return p.respuesta_error(id_, p.RESPUESTA_INVALIDA, str(exc))
+            if respuesta.id != id_:
+                return p.respuesta_error(
+                    id_, p.RESPUESTA_INVALIDA,
+                    f"id {respuesta.id!r} inesperado (se esperaba {id_})")
+            return respuesta
+        finally:
+            with self._lock_despacho:
+                self._despacho.pop(id_, None)

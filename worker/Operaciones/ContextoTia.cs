@@ -32,7 +32,11 @@ namespace TiaWorker.Operaciones
         public Transaction Transaccion { get; set; }
         public string TextoTransaccion { get; set; }
         // Fase 2 (cancelar): bandera que los lotes consultan ENTRE elementos.
-        public bool Cancelado { get; set; }
+        // volatile: la pone el hilo lector de stdin y la lee el hilo principal.
+        public volatile bool Cancelado;
+        // Serializa escrituras a stdout (respuestas del hilo principal,
+        // eventos de progreso y respuesta de 'cancelar' del hilo lector).
+        public readonly object BloqueoSalida = new object();
 
         // Libera transacción y acceso SIN confirmar (= rollback). Idempotente:
         // lo llaman revertir, el fin de stdin y ProcessExit.
