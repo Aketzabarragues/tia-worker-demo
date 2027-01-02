@@ -1,0 +1,14 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "siemens-v21": {
+        "type": "local",
+        "command": ["python", "-m", "demo_app.mcp_servidor"],
+        "cwd": "python",
+        "protocol": "legacy",
+        "codemode": false
+      }
+    }
+  }
+}

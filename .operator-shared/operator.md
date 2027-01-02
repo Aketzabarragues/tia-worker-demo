@@ -14,7 +14,9 @@ Repo publicado: https://github.com/Aketzabarragues/tia-worker-demo.git
 
 - `python/demo_app/`: cliente serializado (lock, timeout por operación,
   mata-y-relanza), protocolo, worker falso (mismo protocolo, corre en
-  Linux), TUI. Sólo biblioteca estándar.
+  Linux), TUI y RAG/MCP local de documentación V21 (`rag.py`,
+  `mcp_servidor.py`; `opencode.jsonc`). Núcleo sólo biblioteca estándar;
+  `pypdf` es opcional para el PDF de hardware.
 - `worker/`: worker C# Openness V21 (ciclo de vida con rollback al cerrar
   stdin, resolvedores `propio`/`siemens`, operaciones de lectura y
   escritura). Compila en Linux contra las referencias de `worker/ref/` (MIT,

@@ -19,7 +19,8 @@ read_if: Antes de explorar el repo o buscar un fichero.
 
 ## Project Index
 
-- `README.md` — Uso del demo (fake/real), pruebas, límites, remoto y cerebro.
+- `README.md` — Uso del demo (fake/real), RAG/MCP local, pruebas, límites, remoto y cerebro.
+- `opencode.jsonc` — Servidor MCP local `siemens-v21` para OpenCode V2.
 - `NOTICE.md` — Atribución MIT de totally-integrated-claude y tia-portal-mcp
   y de los paquetes NuGet de Siemens AG (licencia Royalty-free).
 - `SESSION.md` — Estado de sesión: objetivo, cambios, decisiones, pendientes.
@@ -43,12 +44,15 @@ read_if: Antes de explorar el repo o buscar un fichero.
   de errores; `--simular-fallo-silencioso` para demostrar la detección.
 - `demo_app/tui.py` — TUI numerada; lanza el worker real o el falso con
   `--permitir-escritura --permitir-crear`.
+- `demo_app/rag.py` — Índice lexical en memoria de XML, XSD, PDF y cloud V21.
+- `demo_app/mcp_servidor.py` — Servidor MCP stdio con búsqueda y lectura de citas.
 - `tests/` — Suite pytest.
   - `test_protocolo.py` — Serialización y tipos de error.
   - `test_cliente.py` — Timeout, muerte del worker, cierre.
   - `test_fake_worker.py` — Comportamiento del fake y su contrato de errores.
   - `test_contrato.py` — Casos C1..C28 contra el fake; ata los tipos de error
     a `worker/Protocolo.cs`.
+  - `test_rag_mcp.py` — Índice local, filtros V21 y transporte MCP sin red.
 
 ### `worker/` — Worker C# Openness V21 (net48, estilo SDK)
 

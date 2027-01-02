@@ -24,3 +24,4 @@ transacciones, VCI y bibliotecas globales.
 - Estructura de grupos de bloques en el round-trip export/import — no preservada (`ExportAsDocuments` escribe un `.s7dcl` por bloque en directorio plano); ver `docs/PARIDAD.md`.
 - Identidad de ensamblado fuerte de las DLLs de `worker/ref/` frente a las reales de Siemens (vía c del README) — sin verificar: compilar contra la API real.
 - Matar el worker con `Stop-Process` (sin cierre limpio) puede dejar TIA en estado zombi; los escenarios deben cerrar el worker cerrando stdin, no matarlo a la fuerza.
+- Integración completa del RAG/MCP con OpenCode — el stdio (`initialize`, `tools/list`, `tools/call`) y las fuentes reales sí se verificaron; la CLI `opencode` no está en PATH, así que falta comprobar la conexión y llamada desde `/mcps` en la aplicación.

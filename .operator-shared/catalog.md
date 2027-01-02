@@ -17,3 +17,6 @@
 - `guides/api-compilacion-export-v21.md`
   - Description: La API real de compilación (`GetService<CompileProvider>().Compile()` -> `CompilerResult`), exportacion (`PlcBlock.ExportAsDocuments` produce SimaticSD real) e importacion de TIA V21, el limite del `ID="0"` del SimaticML y la estrategia de composicion por grupo que hace posible el UPDATE por nombre; que parametros del wrapper no existen en Openness.
   - Read If: Antes de tocar o medir compilar_plc, compilar_bloques, exportar_bloques, exportar_tablas, importar_bloques o importar_tablas del worker, o antes de compararlo con la app zc-automation-suite.
+- `guides/rag-mcp-openness-v21.md`
+  - Description: Contrato del RAG/MCP local de OpenCode V2, herramientas, fuentes V21, citas y límites de verificación.
+  - Read If: Antes de modificar el servidor MCP, el índice documental o la configuración OpenCode.

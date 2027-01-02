@@ -7,6 +7,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ### Added
 
+- 2027-01-01: RAG/MCP local para OpenCode V2 (`siemens-v21`) con búsqueda y
+  lectura de fragmentos de API XML, XSD, PDF hardware y documentación cloud
+  oficial V21/V21.1; configuración en `opencode.jsonc` y dependencia opcional
+  `pypdf`. La carpeta Siemens se consulta sólo lectura.
 - 2027-01-01: Fase 3 verificada contra TIA V21 real en la COPIA
   (ver `docs/RESULTADOS.md`): compilación con la API real
   (`GetService<ICompilable>()`), export/import con API real

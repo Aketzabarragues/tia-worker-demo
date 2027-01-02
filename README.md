@@ -178,6 +178,36 @@ NO hay `.exe` de Windows para la TUI: PyInstaller no cross-compila; los
 usuario. Nada de `artefactos/` se ha ejecutado en Windows: ver
 [`docs/NO_VERIFICADO.md`](docs/NO_VERIFICADO.md).
 
+## RAG/MCP local para OpenCode V2
+
+`opencode.jsonc` registra el servidor local `siemens-v21`. Expone
+`buscar_documentacion(query, version="V21", top_k=5)` y
+`leer_fragmento(fragmento_id)`; no necesita TIA Portal ni el worker C# para
+consultar documentación.
+
+Fuentes indexadas en memoria:
+
+- `net48/*.xml`: API .NET oficial V21, con ensamblado y miembro en la cita.
+- `Schemas/*.xsd`: esquemas PLC y objetos tecnológicos V21.
+- `HW Parameter description/TIA Portal Openness Hardware parameters.pdf`:
+  manual V21 de 11/2025, indexado por página.
+- Documentación cloud oficial de Openness V21/V21.1, con URL canónica de
+  `docs.tia.siemens.cloud`. La búsqueda cloud requiere red; las fuentes
+  locales funcionan sin ella.
+
+Para indexar también el PDF hace falta la dependencia opcional:
+
+```powershell
+cd python
+python -m pip install -e '.[mcp]'
+```
+
+Sin `pypdf`, XML, XSD y cloud siguen funcionando y el servidor avisa de que el
+PDF se omite. La primera búsqueda con PDF tarda unos 44 s en esta máquina;
+quedan cargados en memoria hasta reiniciar el servidor. `V21` incluye V21.1;
+no se indexan V19 ni V20. La carpeta de Siemens se abre solo lectura y el
+índice no genera archivos en ella.
+
 ## Pruebas y lint
 
 ```sh
